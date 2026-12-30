@@ -811,6 +811,14 @@ pub enum GeneratorKind {
     SummerCamp(Box<crate::camp::CampGen>),
     /// Military bases, outposts, tent camps, checkpoints and radar complexes: see [`crate::military`].
     Military(Box<crate::military::MilitaryGen>),
+    /// Civilian and military airfields with runways, markings, lights and zones: see [`crate::airfield`].
+    Airfield(Box<crate::airfield::AirfieldGen>),
+    /// Standalone runway generator (works on a point or a line): see [`crate::runway`].
+    Runway(Box<crate::runway::RunwayGen>),
+    /// Medieval castles and hilltop ruins: see [`crate::castle`].
+    Castle(Box<crate::castle::CastleGen>),
+    /// Sea ice shelves, pack ice with leads, and navigable bridges: see [`crate::sea_ice`].
+    SeaIce(Box<crate::sea_ice::SeaIceGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -825,16 +833,19 @@ pub enum TargetKind {
     Map,
     /// A point with a radius round it, or an area.
     Place,
+    /// A point with length/heading settings, or a line/road defining both.
+    PointOrLine,
 }
 
 impl GeneratorKind {
     pub fn target_kind(&self) -> TargetKind {
         match self {
-            GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) | GeneratorKind::Lakes(_) => TargetKind::Area,
+            GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) | GeneratorKind::Lakes(_) | GeneratorKind::SeaIce(_) => TargetKind::Area,
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) | GeneratorKind::Stands(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
-            GeneratorKind::Town(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) => TargetKind::Place,
+            GeneratorKind::Runway(_) => TargetKind::PointOrLine,
+            GeneratorKind::Town(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) | GeneratorKind::Airfield(_) | GeneratorKind::Castle(_) => TargetKind::Place,
             GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) => TargetKind::Map,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
@@ -888,6 +899,10 @@ impl GeneratorKind {
                 | GeneratorKind::Stands(_)
                 | GeneratorKind::SummerCamp(_)
                 | GeneratorKind::Military(_)
+                | GeneratorKind::Airfield(_)
+                | GeneratorKind::Runway(_)
+                | GeneratorKind::Castle(_)
+                | GeneratorKind::SeaIce(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -916,6 +931,10 @@ impl GeneratorKind {
             GeneratorKind::Stands(_) => "Deer stands",
             GeneratorKind::SummerCamp(_) => "Summer camp",
             GeneratorKind::Military(_) => "Military base",
+            GeneratorKind::Airfield(_) => "Airfield",
+            GeneratorKind::Runway(_) => "Runway",
+            GeneratorKind::Castle(_) => "Castle",
+            GeneratorKind::SeaIce(_) => "Sea ice",
             GeneratorKind::Fence(_) => "Fence",
             GeneratorKind::PowerLine(_) => "Power line",
             GeneratorKind::Scatter(_) => "Area: Random",
@@ -1003,6 +1022,10 @@ impl GeneratorKind {
             GeneratorKind::Stands(g) => Some(SeedMut::U64(&mut g.seed)),
             GeneratorKind::SummerCamp(g) => Some(SeedMut::U64(&mut g.seed)),
             GeneratorKind::Military(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Airfield(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Runway(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Castle(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::SeaIce(g) => Some(SeedMut::U64(&mut g.seed)),
             GeneratorKind::Fence(_)
             | GeneratorKind::PowerLine(_)
             | GeneratorKind::LineTerrain(_)
@@ -2070,6 +2093,17 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(68, "Military base", GeneratorKind::Military(Box::new(crate::military::MilitaryGen::preset(crate::military::MilitaryStyle::Chernarus, crate::military::MilitarySize::Base, crate::military::MilitaryPurpose::Garrison)))),
         make(69, "Military outpost", GeneratorKind::Military(Box::new(crate::military::MilitaryGen::preset(crate::military::MilitaryStyle::Chernarus, crate::military::MilitarySize::Outpost, crate::military::MilitaryPurpose::FieldCamp)))),
         make(70, "Military complex", GeneratorKind::Military(Box::new(crate::military::MilitaryGen::preset(crate::military::MilitaryStyle::Chernarus, crate::military::MilitarySize::Complex, crate::military::MilitaryPurpose::Garrison)))),
+        make(71, "Civilian airfield", GeneratorKind::Airfield(Box::new(crate::airfield::AirfieldGen::preset(crate::airfield::AirfieldKind::Civilian, crate::airfield::AirfieldStyle::Chernarus, crate::airfield::AirfieldSize::Regional)))),
+        make(72, "Bush airstrip", GeneratorKind::Airfield(Box::new(crate::airfield::AirfieldGen::preset(crate::airfield::AirfieldKind::Civilian, crate::airfield::AirfieldStyle::Chernarus, crate::airfield::AirfieldSize::Airstrip)))),
+        make(73, "Military airfield", GeneratorKind::Airfield(Box::new(crate::airfield::AirfieldGen::preset(crate::airfield::AirfieldKind::Military, crate::airfield::AirfieldStyle::Chernarus, crate::airfield::AirfieldSize::Base)))),
+        make(74, "Heavy airbase", GeneratorKind::Airfield(Box::new(crate::airfield::AirfieldGen::preset(crate::airfield::AirfieldKind::Military, crate::airfield::AirfieldStyle::Chernarus, crate::airfield::AirfieldSize::Major)))),
+        make(75, "Medieval castle", GeneratorKind::Castle(Box::new(crate::castle::CastleGen::preset(crate::castle::CastleStyle::Chernarus, crate::castle::CastleSize::Keep)))),
+        make(76, "Castle ruins", GeneratorKind::Castle(Box::new(crate::castle::CastleGen::preset(crate::castle::CastleStyle::Chernarus, crate::castle::CastleSize::Ruin)))),
+        make(77, "Sea ice field", GeneratorKind::SeaIce(Box::new(crate::sea_ice::SeaIceGen::preset(crate::sea_ice::SeaIcePreset::PackField)))),
+        make(78, "Coastal ice shelf", GeneratorKind::SeaIce(Box::new(crate::sea_ice::SeaIceGen::preset(crate::sea_ice::SeaIcePreset::CoastalShelf)))),
+        make(79, "Concrete runway", GeneratorKind::Runway(Box::new(crate::runway::RunwayGen::preset_concrete()))),
+        make(80, "Asphalt runway", GeneratorKind::Runway(Box::new(crate::runway::RunwayGen::preset_asphalt()))),
+        make(81, "Grass airstrip", GeneratorKind::Runway(Box::new(crate::runway::RunwayGen::preset_grass()))),
         make(3, "Group of buildings", GeneratorKind::Settlement(SettlementRule::default())),
         make(4, "Fence", GeneratorKind::Fence(FenceGen::default())),
         make(5, "Power line", GeneratorKind::PowerLine(PowerGen::default())),

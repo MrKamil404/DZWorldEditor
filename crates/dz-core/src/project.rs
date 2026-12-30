@@ -758,6 +758,10 @@ mod tests {
             mk(15, GeneratorKind::Stands(crate::stands::StandGen { per_km2: 2.5, ..Default::default() })),
             GeneratorInstance { routes: vec![81], ..mk(16, GeneratorKind::SummerCamp(Box::new(crate::camp::CampGen::preset(crate::camp::CampStyle::Livonia)))) },
             GeneratorInstance { routes: vec![82], ..mk(17, GeneratorKind::Military(Box::new(crate::military::MilitaryGen::preset(crate::military::MilitaryStyle::Livonia, crate::military::MilitarySize::Base, crate::military::MilitaryPurpose::CommandRadar)))) },
+            GeneratorInstance { routes: vec![83], ..mk(18, GeneratorKind::Airfield(Box::new(crate::airfield::AirfieldGen::preset(crate::airfield::AirfieldKind::Military, crate::airfield::AirfieldStyle::Chernarus, crate::airfield::AirfieldSize::Base)))) },
+            mk(19, GeneratorKind::Castle(Box::new(crate::castle::CastleGen::preset(crate::castle::CastleStyle::Livonia, crate::castle::CastleSize::Keep)))),
+            mk(20, GeneratorKind::SeaIce(Box::new(crate::sea_ice::SeaIceGen::preset(crate::sea_ice::SeaIcePreset::CoastalShelf)))),
+            mk(21, GeneratorKind::Runway(Box::new(crate::runway::RunwayGen::preset_asphalt()))),
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -777,6 +781,10 @@ mod tests {
             assert!(!file[list].to_string().contains("PowerNet") && !file[list].to_string().contains("Stands"), "{list} is read by 0.9.3");
             assert!(!file[list].to_string().contains("SummerCamp"), "{list} is read by 0.9.4");
             assert!(!file[list].to_string().contains("Military"), "{list} is read by 0.9.4");
+            assert!(!file[list].to_string().contains("Airfield"), "{list} is read by older versions");
+            assert!(!file[list].to_string().contains("Runway"), "{list} is read by older versions");
+            assert!(!file[list].to_string().contains("Castle"), "{list} is read by older versions");
+            assert!(!file[list].to_string().contains("SeaIce"), "{list} is read by older versions");
             assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
@@ -785,7 +793,11 @@ mod tests {
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
         let back = load(d.path()).unwrap().generators;
-        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+        assert!(matches!(&back[17].kind, GeneratorKind::Airfield(a) if a.kind == crate::airfield::AirfieldKind::Military && back[17].routes == vec![83]));
+        assert!(matches!(&back[18].kind, GeneratorKind::Castle(c) if c.style == crate::castle::CastleStyle::Livonia));
+        assert!(matches!(&back[19].kind, GeneratorKind::SeaIce(i) if i.preset == crate::sea_ice::SeaIcePreset::CoastalShelf));
+        assert!(matches!(&back[20].kind, GeneratorKind::Runway(r) if r.surface == crate::runway::RunwaySurface::Asphalt));
         let GeneratorKind::Military(mil) = &back[16].kind else { panic!("kind changed") };
         assert!(mil.style == crate::military::MilitaryStyle::Livonia && mil.purpose == crate::military::MilitaryPurpose::CommandRadar && back[16].routes == vec![82]);
         let GeneratorKind::SummerCamp(camp) = &back[15].kind else { panic!("kind changed") };
@@ -814,7 +826,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
     }
 
     #[test]

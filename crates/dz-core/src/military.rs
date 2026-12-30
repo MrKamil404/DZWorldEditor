@@ -751,6 +751,14 @@ struct MilBuilder<'a> {
     forts_placed: usize,
 }
 
+/// Intrinsic front correction (degrees) so every model's main entrance aligns with `+Z`
+/// (facing out of the Hesco U-bay toward the road/clearing).
+/// Verified in 3D at eye level: all `mil_tent_big1_1..5` open toward `-Z` and are closed on `+Z`,
+/// so they must be rotated by +180°.
+fn model_front_turn(model: &str) -> f32 {
+    if TENTS_1.iter().any(|t| model.eq_ignore_ascii_case(t)) { 180.0 } else { 0.0 }
+}
+
 impl<'a> MilBuilder<'a> {
     fn new(w: &'a mut World, db: &'a ModelDb, area: &'a Area, g: &'a MilitaryGen, poly: Vec<Point>) -> Self {
         let mut solids = Solids::default();
@@ -836,7 +844,7 @@ impl<'a> MilBuilder<'a> {
     fn pose(&mut self, model: &str, centre: Point, towards_rad: f32, turn_deg: f32) -> Option<(Obj, Footprint)> {
         let info = self.info(model)?;
         let idx = self.w.objects.intern(model);
-        let yaw = (towards_rad.to_degrees() + turn_deg).rem_euclid(360.0);
+        let yaw = (towards_rad.to_degrees() + turn_deg + model_front_turn(model)).rem_euclid(360.0);
         let (cx, cz) = ((info.min[0] + info.max[0]) * 0.5, (info.min[2] + info.max[2]) * 0.5);
         let (s, c) = yaw.to_radians().sin_cos();
         let o = Obj {
@@ -2691,6 +2699,7 @@ mod tests {
             (GARAGE_BIG, [-15.0, 15.0], [-12.0, 12.0], 11.0),
             (GARAGE_ROW_SMALL, [-8.0, 8.0], [-7.0, 7.0], 7.1),
             (TENTS_1[0], [-3.1, 3.1], [-3.8, 3.8], 3.3),
+            (TENTS_1[1], [-3.1, 3.1], [-3.8, 3.8], 3.3),
             (TENTS_1[2], [-3.1, 3.1], [-3.8, 3.8], 3.3),
             (TENTS_2[1], [-5.1, 5.1], [-3.0, 3.0], 4.4),
             (TENT_BIG3, [-7.8, 7.8], [-10.5, 10.5], 4.2),
@@ -2765,6 +2774,22 @@ mod tests {
             let same = t1.objects.len() == t2.objects.len()
                 && t1.objects.iter().zip(&t2.objects).all(|(a, b)| (a.x - b.x).abs() < 0.01 && (a.z - b.z).abs() < 0.01);
             assert!(!same, "{purpose:?} ignored seed");
+        }
+    }
+
+    #[test]
+    fn mil_tent_big1_variants_rotate_180_to_face_out_of_hesco_bay() {
+        let (_dir, db) = test_drive();
+        let mut w = World::new(WorldMeta::new("MilTest", 256, 4.0), 20.0);
+        let g = MilitaryGen::preset(MilitaryStyle::Chernarus, MilitarySize::Base, MilitaryPurpose::FieldCamp);
+        let area = Area::round([512.0, 512.0], g.radius);
+        let poly = vec![[480.0, 480.0], [544.0, 480.0], [544.0, 544.0], [480.0, 544.0]];
+        let mut b = MilBuilder::new(&mut w, &db, &area, &g, poly);
+        let expected = (0.7_f32.to_degrees() + 180.0).rem_euclid(360.0);
+        for tent in [TENTS_1[0], TENTS_1[1], TENTS_1[2]] {
+            let (o, _) = b.pose(tent, [512.0, 512.0], 0.7, 0.0).expect("tent pose");
+            let diff = ((o.yaw - expected + 540.0) % 360.0) - 180.0;
+            assert!(diff.abs() < 0.01, "expected 180° offset for {tent}, got yaw={:.3} (expected {expected:.3})", o.yaw);
         }
     }
 

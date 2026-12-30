@@ -29,6 +29,14 @@ pub mod planner_ui;
 pub mod camp_ui;
 #[path = "military_ui.rs"]
 pub mod military_ui;
+#[path = "airfield_ui.rs"]
+pub mod airfield_ui;
+#[path = "runway_ui.rs"]
+pub mod runway_ui;
+#[path = "castle_ui.rs"]
+pub mod castle_ui;
+#[path = "sea_ice_ui.rs"]
+pub mod sea_ice_ui;
 
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +66,8 @@ struct CachedKindBase {
     presets: Vec<String>,
     /// The object presets to choose from, with the picture of each one's first model.
     object_items: Vec<crate::theme::PickItem<Option<u64>>>,
+    /// The prefabs to choose from, with the picture of each one's first model.
+    prefab_items: Vec<crate::theme::PickItem<Option<u64>>>,
     /// The forest presets to choose from, with where each comes from and its main model.
     forest_items: Vec<crate::theme::PickItem<String>>,
     /// Sizes of the game's models.
@@ -78,6 +88,7 @@ struct KindContext {
     layer_pics: Vec<Option<egui::TextureId>>,
     /// What is selected in the Content Browser, for the buttons that take it.
     selected_preset: Option<u64>,
+    selected_prefab: Option<u64>,
     selected_forest: Option<String>,
     /// Presets read from files while drawing, kept for the library.
     loaded: std::cell::RefCell<Vec<forest_core::user_presets::UserPreset>>,
@@ -106,6 +117,9 @@ struct KindContext {
     /// For the panel of a summer camp only.
     camp: Option<camp_ui::PanelContext>,
     military: Option<military_ui::PanelContext>,
+    airfield: Option<airfield_ui::PanelContext>,
+    runway: Option<runway_ui::PanelContext>,
+    castle: Option<castle_ui::PanelContext>,
 }
 
 impl std::ops::Deref for KindContext {
@@ -186,6 +200,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
             layers: doc.map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
             presets,
             object_items: preset_items(app),
+            prefab_items: prefab_items(app),
             forest_items: forest_items(app, user),
             db: app.db.clone(),
             surface_layers: doc.map(|d| d.world.layers.clone()).unwrap_or_default(),
@@ -201,6 +216,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         thumbs: app.thumbs.handle(),
         layer_pics: app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect(),
         selected_preset: app.browser.presets().first().copied(),
+        selected_prefab: app.browser.selected.iter().find_map(|p| if let crate::asset_browser::Pick::Prefab(id) = p { Some(*id) } else { None }).or(app.edit_prefab),
         selected_forest: app.browser.selected.iter().find_map(|p| if let crate::asset_browser::Pick::Forest(n) = p { Some(n.clone()) } else { None }),
         loaded: Default::default(),
         can_pick: false,
@@ -215,6 +231,9 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         places: None, roads: None,
         camp: None,
         military: None,
+        airfield: None,
+        runway: None,
+        castle: None,
     }
 }
 
@@ -314,6 +333,31 @@ fn preset_pick(ui: &mut egui::Ui, value: &mut Option<u64>, cx: &KindContext) {
 pub fn object_preset_slot(ui: &mut egui::Ui, label: &str, id: impl std::hash::Hash, value: &mut Option<u64>, items: &[crate::theme::PickItem<Option<u64>>], thumbs: &crate::models::ThumbPeek, selected: Option<u64>) -> bool {
     use crate::asset_browser::Pick;
     crate::slots::preset_slot(ui, label, id, value, Some((None, t("(none)"))), items, thumbs, &|p| if let Pick::Preset(id) = p { Some(Some(*id)) } else { None }, &|k| k.map(Pick::Preset), selected.map(Some), None)
+}
+
+/// The prefabs to choose from in a picker slot, user library first then built-in.
+pub fn prefab_items(app: &App) -> Vec<crate::theme::PickItem<Option<u64>>> {
+    let mut out: Vec<_> = app.library.prefabs.iter().map(|p| crate::theme::PickItem {
+        key: Some(p.id),
+        name: p.name.clone(),
+        note: if p.folder.is_empty() { t("Prefab") } else { p.folder.clone() },
+        model: p.items.first().map(|i| i.model.clone()),
+        picture: None,
+    }).collect();
+    out.extend(app.built_in_prefabs.iter().map(|p| crate::theme::PickItem {
+        key: Some(p.id),
+        name: t(&p.name),
+        note: t("Built-in"),
+        model: p.items.first().map(|i| i.model.clone()),
+        picture: None,
+    }));
+    out
+}
+
+/// A field holding a prefab of the library, or none.
+pub fn prefab_slot(ui: &mut egui::Ui, label: &str, id: impl std::hash::Hash, value: &mut Option<u64>, items: &[crate::theme::PickItem<Option<u64>>], thumbs: &crate::models::ThumbPeek, selected: Option<u64>) -> bool {
+    use crate::asset_browser::Pick;
+    crate::slots::preset_slot(ui, label, id, value, Some((None, t("(none)"))), items, thumbs, &|p| if let Pick::Prefab(id) = p { Some(Some(*id)) } else { None }, &|k| k.map(Pick::Prefab), selected.map(Some), None)
 }
 
 fn models_list(ui: &mut egui::Ui, models: &mut Vec<(String, f32)>, cx: &KindContext) {
@@ -852,6 +896,10 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Roads(g) => road_plan_ui::panel(ui, g, cx),
         GeneratorKind::SummerCamp(g) => camp_ui::panel(ui, g, cx),
         GeneratorKind::Military(g) => military_ui::panel(ui, g, cx),
+        GeneratorKind::Airfield(g) => airfield_ui::panel(ui, g, cx),
+        GeneratorKind::Runway(g) => runway_ui::panel(ui, g, cx),
+        GeneratorKind::Castle(g) => castle_ui::panel(ui, g, cx),
+        GeneratorKind::SeaIce(g) => sea_ice_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
             details_search::item(ui, &[&t("Buildings"), &t("Models"), &t("Add selected model")], |ui| {
             ui.weak(t("Buildings"));
@@ -2125,6 +2173,10 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Stands(_) => ("D", Color32::from_rgb(98, 112, 60)),
         GeneratorKind::SummerCamp(_) => ("C", Color32::from_rgb(156, 98, 52)),
         GeneratorKind::Military(_) => ("M", Color32::from_rgb(92, 114, 78)),
+        GeneratorKind::Airfield(_) => ("A", Color32::from_rgb(82, 108, 128)),
+        GeneratorKind::Runway(_) => ("R", Color32::from_rgb(96, 114, 126)),
+        GeneratorKind::Castle(_) => ("K", Color32::from_rgb(128, 116, 98)),
+        GeneratorKind::SeaIce(_) => ("I", Color32::from_rgb(112, 168, 202)),
     }
 }
 
@@ -2165,6 +2217,10 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
         GeneratorKind::Town(g) => g.preview_model(),
         GeneratorKind::SummerCamp(g) => g.preview_model(),
         GeneratorKind::Military(g) => g.preview_model(),
+        GeneratorKind::Airfield(g) => g.preview_model(),
+        GeneratorKind::Runway(g) => g.preview_model(),
+        GeneratorKind::Castle(g) => g.preview_model(),
+        GeneratorKind::SeaIce(g) => g.preview_model(),
         GeneratorKind::Fence(g) => g.preset.and_then(|id| app.object_preset(id)).and_then(|p| p.items.first().map(|m| m.0.clone())).or_else(|| Some(g.model.clone()).filter(|m| !m.is_empty())),
         GeneratorKind::PowerLine(g) => g.poles.first().and_then(|p| app.assets.resolve(&p.name).map(str::to_string)),
         GeneratorKind::Cliffs(g) => first_of(&g.objects),
@@ -2677,6 +2733,9 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.roads = app.library.generators.iter().find(|g| g.id == id).and_then(|g| road_plan_ui::panel_context(app, &g.kind, None));
     cx.camp = app.library.generators.iter().find(|g| g.id == id).and_then(|g| camp_ui::panel_context(app, &g.kind, None));
     cx.military = app.library.generators.iter().find(|g| g.id == id).and_then(|g| military_ui::panel_context(app, &g.kind, None));
+    cx.airfield = app.library.generators.iter().find(|g| g.id == id).and_then(|g| airfield_ui::panel_context(app, &g.kind, None));
+    cx.runway = app.library.generators.iter().find(|g| g.id == id).and_then(|g| runway_ui::panel_context(app, &g.kind, None));
+    cx.castle = app.library.generators.iter().find(|g| g.id == id).and_then(|g| castle_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
     details_search::keep(ui, |ui| {
         row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
@@ -2778,6 +2837,9 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     cx.roads = road_plan_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.camp = camp_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.military = military_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.airfield = airfield_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.runway = runway_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.castle = castle_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     let shape_layers: Vec<String> = doc.world.shape_layers.iter().map(|l| l.name.clone()).collect();
     let selected_shape = app.shape.selection.iter().next().copied().and_then(|(l, s)| Some((doc.world.shape_layers.get(l)?.name.clone(), s)));
     let routes: Vec<(u64, String)> = doc.world.routes.iter().map(|r| (r.id, r.name.clone())).chain(app.net.roads.iter().map(|r| (r.id, r.name.clone()))).collect();
@@ -2813,7 +2875,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
         }
         TargetKind::Map => {}
         kind => {
-            if let (TargetKind::Place, GenTarget::Point(p)) = (kind, &mut g.target) {
+            if let (TargetKind::Place | TargetKind::PointOrLine, GenTarget::Point(p)) = (kind, &mut g.target) {
                 row(ui, "X", |ui| { ui.add(egui::DragValue::new(&mut p[0]).speed(1.0)); });
                 row(ui, "Z", |ui| { ui.add(egui::DragValue::new(&mut p[1]).speed(1.0)); });
             }
@@ -2822,21 +2884,21 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
                 GenTarget::Map => t("Whole map"),
                 GenTarget::Layer(l) => l.clone(),
                 GenTarget::Shape { layer, index } => format!("{layer} #{}", index + 1),
-                GenTarget::Point(_) => t("A point with a radius"),
+                GenTarget::Point(_) => t(if kind == TargetKind::PointOrLine { "A point" } else { "A point with a radius" }),
             };
             row(ui, &t("Works on"), |ui| {
                 egui::ComboBox::from_id_salt("target").selected_text(shown).show_ui(ui, |ui| {
                     if matches!(kind, TargetKind::Area | TargetKind::Any) { ui.selectable_value(&mut g.target, GenTarget::Map, t("Whole map")); }
-                    if kind == TargetKind::Place && ui.selectable_label(matches!(g.target, GenTarget::Point(_)), t("A point with a radius")).clicked() && !matches!(g.target, GenTarget::Point(_)) {
+                    if matches!(kind, TargetKind::Place | TargetKind::PointOrLine) && ui.selectable_label(matches!(g.target, GenTarget::Point(_)), t(if kind == TargetKind::PointOrLine { "A point" } else { "A point with a radius" })).clicked() && !matches!(g.target, GenTarget::Point(_)) {
                         g.target = GenTarget::Point(middle);
                     }
                     for l in &shape_layers { ui.selectable_value(&mut g.target, GenTarget::Layer(l.clone()), l); }
-                    if matches!(kind, TargetKind::Line | TargetKind::Any) {
+                    if matches!(kind, TargetKind::Line | TargetKind::PointOrLine | TargetKind::Any) {
                         for (id, name) in &routes { ui.selectable_value(&mut g.target, GenTarget::Route(*id), name); }
                     }
                 });
             });
-            if matches!(kind, TargetKind::Line | TargetKind::Any) && ui.add_enabled_ui(selected_route.is_some(), |ui| crate::theme::button(ui, t("Use selected route"))).inner.clicked() {
+            if matches!(kind, TargetKind::Line | TargetKind::PointOrLine | TargetKind::Any) && ui.add_enabled_ui(selected_route.is_some(), |ui| crate::theme::button(ui, t("Use selected route"))).inner.clicked() {
                 if let Some(id) = selected_route { g.target = GenTarget::Route(id); }
             }
             if ui.add_enabled_ui(selected_shape.is_some(), |ui| crate::theme::button(ui, t("Use selected shape"))).inner.clicked() {
@@ -3187,18 +3249,18 @@ pub(crate) fn resolve_target(app: &App, kind: &GeneratorKind, drop: Option<Dropp
             TargetKind::Area => shape.kind == ShapeKind::Polygon,
             // Dropped beside a selected polygon it goes where it was dropped.
             TargetKind::Place => shape.kind == ShapeKind::Polygon && drop.is_none_or(|d| d.shape.is_some()),
-            TargetKind::Line | TargetKind::Any => shape.kind != ShapeKind::Point,
+            TargetKind::Line | TargetKind::PointOrLine | TargetKind::Any => shape.kind != ShapeKind::Point,
             _ => false,
         };
         fits.then(|| GenTarget::Shape { layer: layer.name.clone(), index: s })
     });
-    let on_route = drop.and_then(|d| d.route).or(selected_route).filter(|_| matches!(wants, TargetKind::Line | TargetKind::Any)).map(GenTarget::Route);
+    let on_route = drop.and_then(|d| d.route).or(selected_route).filter(|_| matches!(wants, TargetKind::Line | TargetKind::PointOrLine | TargetKind::Any)).map(GenTarget::Route);
     // Dropped on a road, the road wins over a shape that merely happens to be selected.
     let usable = if drop.is_some_and(|d| d.route.is_some() && d.shape.is_none()) { on_route.clone().or(usable) } else { usable.or(on_route) };
     Ok(match (wants, usable, drop) {
         (_, Some(t), _) => t,
-        (TargetKind::Point | TargetKind::Place, _, Some(d)) => GenTarget::Point(d.at),
-        (TargetKind::Point | TargetKind::Place, _, None) => { let s = doc.world.meta.size_m(); GenTarget::Point([s * 0.5, s * 0.5]) }
+        (TargetKind::Point | TargetKind::Place | TargetKind::PointOrLine, _, Some(d)) => GenTarget::Point(d.at),
+        (TargetKind::Point | TargetKind::Place | TargetKind::PointOrLine, _, None) => { let s = doc.world.meta.size_m(); GenTarget::Point([s * 0.5, s * 0.5]) }
         (TargetKind::Area | TargetKind::Map | TargetKind::Any, _, _) => GenTarget::Map,
         // Those that dress roads follow all roads of their kind on the whole map.
         (TargetKind::Line, _, _) if matches!(kind, GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_)) => GenTarget::Map,
@@ -3365,6 +3427,9 @@ fn start_generator(app: &mut App, id: u64) {
     if let GeneratorKind::PowerNet(p) = &g.kind { return run_power_net(app, id, g.name.clone(), (**p).clone()); }
     if matches!(g.kind, GeneratorKind::SummerCamp(_)) { return camp_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Military(_)) { return military_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Airfield(_)) { return airfield_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Runway(_)) { return runway_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Castle(_)) { return castle_ui::run(app, id); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -3470,7 +3535,8 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
         // Left for their own modules above.
-        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) => {}
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) | GeneratorKind::Airfield(_) | GeneratorKind::Runway(_) | GeneratorKind::Castle(_) => {}
+        GeneratorKind::SeaIce(g) => sea_ice_ui::run(app, id, label, *g, polygons),
         GeneratorKind::Stands(g) => run_stands(app, id, label, g, polygons),
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));

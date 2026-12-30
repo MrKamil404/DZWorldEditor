@@ -392,9 +392,16 @@ pub fn build(mut w: World, s: &Survey, plan: &Plan, g: &RoadsGen, db: &ModelDb, 
         let mut done = vec![false; chains.len()];
         let mut fast: Vec<Fast> = s.motorways.iter().map(|l| Fast { line: l.clone(), off_ground: off_ground(l, &s.under), over: Vec::new() }).collect();
         let mut shut = Shut::default();
-        // A motorway keeps out of the places.
+        // Every existing airfield and runway is off-limits to generated roads and motorways.
+        let airfield_areas: Vec<Vec<[f64; 2]>> = crate::airfield::existing_keepouts(&w)
+            .into_iter()
+            .map(|poly| poly.iter().map(wide).collect())
+            .collect();
+        shut.areas.extend(airfield_areas.iter().cloned());
+        // A motorway keeps out of the places and airfields.
         let ring = |s: &super::Stop| (0..16).map(|k| k as f32 / 16.0 * std::f32::consts::TAU).map(|a| wide(&[s.pos[0] + a.cos() * s.radius, s.pos[1] + a.sin() * s.radius])).collect();
-        let places = Shut { lines: Vec::new(), areas: plan.stops.iter().filter(|s| s.size.is_some()).map(ring).collect() };
+        let mut places = Shut { lines: Vec::new(), areas: plan.stops.iter().filter(|s| s.size.is_some()).map(ring).collect() };
+        places.areas.extend(airfield_areas);
         // The way out from the foot of each way over a motorway.
         let mut out_of: HashMap<usize, Point> = HashMap::new();
         let mut crossed = false;

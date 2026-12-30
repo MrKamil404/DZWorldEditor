@@ -2,6 +2,8 @@
 
 ![The generator library](screenshots/generators.jpg)
 
+![The Content Browser with scope tabs, map origin filter, and list view](screenshots/content-browser-list.jpg)
+
 The Content Browser at the bottom holds:
 
 * **Work drive**: every model of `P:\`, with thumbnails and a search.
@@ -10,7 +12,9 @@ The Content Browser at the bottom holds:
   presets (walls and fences with rare damaged pieces, rocks, wrecks, debris, street props) in
   **Built-in > Presets**, and ready-made scenes (*Bus stop*, *Forest camp*, *Hunting post*, *Road
   checkpoint*, *Military outpost*, *Transformer station*) in **Built-in > Prefabs**.
-* **Library**: your own generators, presets, prefabs and biomes, in folders. Presets and prefabs
+* **Library** (**My library**): your own generators, presets, prefabs and biomes, in folders.
+  **Models with a surface** is nested here so you can quickly find models that paint a ground
+  surface beneath them. Presets and prefabs
   can be made from objects selected on the map: **Create preset**, **Create forest preset** and
   **Create prefab** in the Select tool (see [Objects](objects.md)). The wand button after the name
   of a preset or a prefab in the Details names it by what its models are.
@@ -42,8 +46,11 @@ Type a few words in the search field above the grid:
   first, then those in the template libraries of the project, then those in other folders; the
   line above the grid says how many there are of each.
 
-Above the grid, next to the search, the list chooses **All models**, **Trees and bushes** or
-**Other models**. The **proxy** button shows or hides models in folders named `proxy` (in any
+Above the grid, the scope buttons (`All | P:\ | Lib. | Mine`) narrow the tree on the left. Next to
+the search, a list chooses **All models**, **Trees and bushes** or **Other models**, a map origin
+filter picks models by DayZ map (Chernarus, Livonia, Sakhal, Nasdara, Mods), and a **Grid / List**
+switch toggles between thumbnails and a compact list with full untruncated names and origin badges.
+The **proxy** button shows or hides models in folders named `proxy` (in any
 case), and those folders in the tree. They hold the small parts that buildings and vehicles place
 on themselves, like doors and lights. A `proxy` folder you open yourself always shows what is in
 it. The choice is kept for the next start.
@@ -479,12 +486,15 @@ Joins the places of a map with roads: see [Roads](roads.md#a-network-of-roads).
 | Settlements | [Settlement network](#settlement-network) |
 | Roads and motorways | [Road network](roads.md#a-network-of-roads) |
 | Buildings | the towns, villages and hamlets of the settlement network |
+| Airfields | [Airfields](#airfields), on flat open land away from settlements and roads |
+| Castles | [Medieval castles](#medieval-castles), on prominent hilltops away from towns |
 | High voltage lines | [High voltage network](#high-voltage-network) |
 | Caves and mine adits | the Cave and Mine adit generators, on hillsides the planner finds; off to begin with |
 | Place-name signs | the signs of the **Key points** tab |
 | Barriers on bends | Crash barriers on bends, on paved roads between the settlements |
 | Fields | the field generator, on outlines laid round the settlements, above the beach |
 | Forests, ground and satellite | [Biomes](#biomes), round all that was built |
+| Sea ice | [Sea ice](#sea-ice), floating floes and coastal shelves on sea water; off to begin with |
 | Road damage in towns, in villages, outside settlements | three generators of wrecks and road decals, each with settings of its own |
 | Deer stands | [Deer stands](#deer-stands) |
 | Snow on roofs | Snow on buildings; off to begin with |
@@ -595,6 +605,68 @@ onto a point on the map or onto a polygon shape, then press **Generate**.
   inside camp**.
 * **Ground**: levels terrain pads under cabins, buildings and the sports court, clears existing
   trees and bushes (returned on undo) and paints grass yards, dirt paths and entrance gravel.
+
+## Airfields
+
+**Civilian airfield**, **Bush airstrip**, **Military airfield** and **Heavy airbase** (in **Built-in >
+Generators**) build complete airfields in the style of Chernarus, Livonia or Sakhal. Drop one onto a
+point or a polygon shape and press **Generate**.
+
+* **Runway and lighting:** set **Runway length**, **Runway width**, an optional **Fixed runway
+  heading**, and **Custom runway number** (**Threshold A** and **Threshold B**, each from `00` to
+  `99`). Adjust **Surface decay and grass** and toggle edge, navigation and PAPI lights.
+* **Military airbases:** combine an ATC and HQ compound, fire station, fused service hangars, a
+  green hangar facing the apron, reinforced fuel tanks standing on natural grass with narrow concrete
+  access strips, barracks, a fortified Hesco tent camp, a medical evacuation camp, a motor pool and
+  hardened aircraft shelters (HAS) arranged along a shared central taxiway spine with branching
+  driveways to each bunker door (with no concrete under the earth berms).
+* **Civilian airfields:** pair the control tower and hangar facing the runway (like Krasnostav or
+  Balota, or the Sakhal terminal and hangars), add diagonal taxiway connectors with a grassy infield,
+  support garages, fuel tanks, parked evacuation vehicles and a medical camp.
+* **Fitted perimeter and road keep-outs:** after placing all buildings, taxiways and concrete pads,
+  the generator fits a non-rectangular 8-vertex perimeter fence and grass ground around the whole
+  complex with a safety margin. Both the editor outline and road keep-out zones match this exact
+  perimeter so generated roads route around the airfield.
+* **Element prefabs:** replace default **Hangars**, **Shelters**, **Barracks**, **Camps and tents**,
+  **Vehicles and wrecks**, **Airfield details** and **Perimeter fence** with your own library prefabs
+  (or fence preset). Larger prefabs are placed without overlap and automatically expand the ground
+  and perimeter fence.
+* **Ground and access:** levels a runway plateau, clears trees on the grounds and approach paths,
+  paints concrete aprons and grass grounds, optionally adds an **Airport** keypoint, and links the
+  main gate to a nearby road.
+
+## Runways
+
+**Concrete runway**, **Asphalt runway** and **Grass airstrip** (in **Built-in > Generators**) build
+standalone runways on either a point or a drawn polyline (the line's ends set the centre, length and
+heading).
+
+* **Panels and markings:** lays modular `15 × 15 m` and `7.5 × 15 m` concrete slabs, aligned joint
+  grass overlays, threshold stripes, **Custom runway number** (`00–99` on **Threshold A** and
+  **Threshold B**), centrelines, touchdown zone skidmarks, cracks and decay.
+* **Taxiway and lighting:** optionally builds a parallel taxiway on the left or right side with
+  connectors, edge and navigation lights, and PAPI lights (or grass landmark markers for bush strips).
+* **Ground:** levels a runway plateau, clears approach paths and paints concrete and grass surfaces.
+
+## Medieval castles
+
+**Medieval castle** and **Castle ruins** (in **Built-in > Generators**) build hilltop stone keeps and
+ruined fortresses in the style of Chernarus and Livonia. Drop one on a point or polygon shape and
+press **Generate**.
+
+* **Layout and walls:** combines a central stone keep tower, gatehouse, inner and outer baileys,
+  inline wall bastions, matched corner pieces, wooden platforms and stairs, and ruin debris.
+* **Ground and details:** keeps natural grass across the courtyard and grounds, scatters courtyard
+  details and trees, clears existing foliage inside the walls, and can add a keypoint.
+
+## Sea ice
+
+**Sea ice field** and **Coastal ice shelf** (in **Built-in > Generators**) place floating sea ice
+floes, coastal pack ice shelves and pressure ridges over sea water in the style of Sakhal. Drop one
+on the map or on a polygon shape and press **Generate**.
+
+* **Controls:** adjust **Seed**, density, floe scale, shelf width along the coastline and open-water
+  drift so ice packs naturally around shores without intruding onto dry land.
 
 ## Realistic terrain
 
