@@ -765,6 +765,8 @@ pub enum VariantKind {
     Length,
     /// Structural companion piece (`_pole`, `_corner`, `_end`, `_open`, `_slope`, ...).
     Part,
+    /// Same model with or without land contact (`_nolc` ↔ standard).
+    FreeHeight,
 }
 
 /// One sibling variant of a model found on the work drive.
@@ -1003,7 +1005,9 @@ fn collect_variants<'a>(model: &str, candidates: impl Iterator<Item = String>) -
 
     // Group candidates by `(folder_lower, base_stem)` so we pick the matching `_nolc` version
     // without dropping cross-folder variants (e.g. Chernarus vs Bliss/Sakhal or `ruins/`).
+    // The exact `_nolc` / standard twin of the current model is also kept as a `FreeHeight` variant.
     let mut by_key: std::collections::BTreeMap<(String, String), (Option<String>, Option<String>)> = std::collections::BTreeMap::new();
+    let mut free_twin: Option<(String, bool)> = None;
     for path in candidates {
         let p_norm = crate::objects::ObjectStore::normalize_path(&path);
         if p_norm == cur_norm {
@@ -1016,8 +1020,10 @@ fn collect_variants<'a>(model: &str, candidates: impl Iterator<Item = String>) -
         let l = cand_file.to_ascii_lowercase();
         let Some(s) = l.strip_suffix(".p3d") else { continue };
         let (base_s, is_nolc) = s.strip_suffix("_nolc").map_or((s, false), |b| (b, true));
-        // Skip the `_nolc` / normal twin of the exact same model in the same folder.
         if base_s == cur_stem && cand_folder.replace('/', "\\").eq_ignore_ascii_case(&split_model(model).0.replace('/', "\\")) {
+            if is_nolc != cur_nolc && free_twin.is_none() {
+                free_twin = Some((path, is_nolc));
+            }
             continue;
         }
         let entry = by_key.entry((cand_folder.to_ascii_lowercase(), base_s.to_string())).or_insert((None, None));
@@ -1029,6 +1035,13 @@ fn collect_variants<'a>(model: &str, candidates: impl Iterator<Item = String>) -
     }
 
     let mut out: Vec<ModelVariant> = Vec::new();
+    if let Some((twin_path, twin_is_nolc)) = free_twin {
+        out.push(ModelVariant {
+            path: twin_path,
+            kind: VariantKind::FreeHeight,
+            label: if twin_is_nolc { "NoLC".to_string() } else { "Standard".to_string() },
+        });
+    }
     for ((cand_folder, cand_stem), (normal, nolc)) in by_key {
         let chosen_path = if cur_nolc { nolc.or(normal) } else { normal };
         let Some(chosen_path) = chosen_path else { continue };
@@ -1437,11 +1450,13 @@ pub(crate) mod tests {
         assert_eq!(ind[0].kind, VariantKind::Damaged);
         assert_eq!(ind[1].kind, VariantKind::Hole);
 
-        // Bidirectional: holed fence finds the intact ones and skips duplicate `_nolc`.
+        // Bidirectional: holed fence finds the intact ones plus its own `_nolc` twin.
         let from_hole = model_variants(root.path(), r"dz\structures\walls\Wall_Fen1_5_Hole.p3d");
         let hole_names: Vec<&str> = from_hole.iter().map(|v| v.path.rsplit('\\').next().unwrap()).collect();
-        assert_eq!(hole_names, vec!["Wall_Fen1_5.p3d", "Wall_Fen1_5_2.p3d"]);
+        assert_eq!(hole_names, vec!["Wall_Fen1_5.p3d", "Wall_Fen1_5_2.p3d", "Wall_Fen1_5_Hole_nolc.p3d"]);
         assert_eq!(from_hole[0].kind, VariantKind::Intact);
+        assert_eq!(from_hole[2].kind, VariantKind::FreeHeight);
+        assert_eq!(from_hole[2].label, "NoLC");
 
         // `_nolc` model prefers `_nolc` variants.
         let from_nolc = model_variants(root.path(), r"dz\structures\walls\Wall_Fen1_5_nolc.p3d");

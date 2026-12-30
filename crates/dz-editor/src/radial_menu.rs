@@ -1,8 +1,9 @@
 //! Radial context menu for the 3D / top viewport.
 //!
 //! Renders an animated ring of iconographic slices around the right-click point, with nested
-//! submenus (such as Create -> Prefab / Preset / Forest preset, and Variants -> sibling model
-//! variants with 3D thumbnails).
+//! submenus: Variants (with 3D thumbnails, NoLC twin, random mix & pagination), Edit (align,
+//! duplicate, reset tilt & scale, move to layer, delete), Ground (level & paint under selection),
+//! Create (prefab, preset, forest), Model (eyedropper, browser, select same), and Place/Spot.
 use crate::i18n::{t, tf};
 use crate::icons;
 use crate::models::Thumbnails;
@@ -11,14 +12,44 @@ use dz_core::model_info::{ModelVariant, VariantKind};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Id, Mesh, Pos2, Rect, Sense, Shape, Stroke, TextureId, Vec2};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-/// Maximum number of variant tiles shown in one ring before paginating.
-const VARIANTS_PER_PAGE: usize = 7;
+/// Maximum number of variant tiles shown in one ring before paginating (leaving room for Random + Next page).
+const VARIANTS_PER_PAGE: usize = 6;
+/// Maximum number of object layers shown per page in the Layer submenu.
+const LAYERS_PER_PAGE: usize = 7;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RadialSubmenu {
+    #[default]
     Root,
     Create,
+    Edit,
+    Layer { page: usize },
+    Ground,
+    Model,
+    Spot,
     Variants { page: usize },
+}
+
+impl RadialSubmenu {
+    fn parent(self) -> Self {
+        match self {
+            Self::Layer { .. } => Self::Edit,
+            _ => Self::Root,
+        }
+    }
+
+    fn level_key(self) -> u8 {
+        match self {
+            Self::Root => 0,
+            Self::Create => 1,
+            Self::Edit => 2,
+            Self::Ground => 3,
+            Self::Model => 4,
+            Self::Spot => 5,
+            Self::Layer { page } => 20 + (page as u8),
+            Self::Variants { page } => 80 + (page as u8),
+        }
+    }
 }
 
 /// Persistent state for the viewport radial menu (stored on `App`).
@@ -36,12 +67,25 @@ pub struct RadialState {
     pub game_pick: Option<(u32, String, bool)>,
     pub areas: usize,
     pub can_place_model: bool,
+    pub can_paste: bool,
+    pub ground_locked: bool,
+    /// Available non-deleted object layers `(id, name)` and the layer of the first selected object.
+    pub layers: Vec<(u16, String)>,
+    pub current_layer: Option<u16>,
 }
 
-impl Default for RadialSubmenu {
-    fn default() -> Self {
-        Self::Root
-    }
+/// Snapshot of context passed when opening the radial menu.
+pub struct RadialContext {
+    pub selected_model: Option<String>,
+    pub variants: Vec<ModelVariant>,
+    pub target_ground: Option<[f32; 3]>,
+    pub game_pick: Option<(u32, String, bool)>,
+    pub areas: usize,
+    pub can_place_model: bool,
+    pub can_paste: bool,
+    pub ground_locked: bool,
+    pub layers: Vec<(u16, String)>,
+    pub current_layer: Option<u16>,
 }
 
 impl RadialState {
@@ -49,42 +93,48 @@ impl RadialState {
         self.open = false;
         self.submenu = RadialSubmenu::Root;
         self.variants.clear();
+        self.layers.clear();
     }
 
-    pub fn open_at(
-        &mut self,
-        center: Pos2,
-        now: f64,
-        selected_model: Option<String>,
-        variants: Vec<ModelVariant>,
-        target_ground: Option<[f32; 3]>,
-        game_pick: Option<(u32, String, bool)>,
-        areas: usize,
-        can_place_model: bool,
-    ) {
+    pub fn open_at(&mut self, center: Pos2, now: f64, c: RadialContext) {
         self.open = true;
         self.center = center;
         self.submenu = RadialSubmenu::Root;
         self.opened_at = now;
         self.level_at = now;
-        self.selected_model = selected_model;
-        self.variants = variants;
-        self.target_ground = target_ground;
-        self.game_pick = game_pick;
-        self.areas = areas;
-        self.can_place_model = can_place_model;
+        self.selected_model = c.selected_model;
+        self.variants = c.variants;
+        self.target_ground = c.target_ground;
+        self.game_pick = c.game_pick;
+        self.areas = c.areas;
+        self.can_place_model = c.can_place_model;
+        self.can_paste = c.can_paste;
+        self.ground_locked = c.ground_locked;
+        self.layers = c.layers;
+        self.current_layer = c.current_layer;
     }
 }
 
 /// Action chosen by the user from the radial menu.
 pub enum RadialAction {
     ReplaceVariant(String),
+    ReplaceRandomVariant(Vec<String>),
     CreatePrefab,
     CreatePreset,
     CreateForestPreset,
     ShowInBrowser(String),
+    PickModel(String),
+    SelectSameModel(String),
+    AlignToGround,
+    Duplicate,
+    ResetTiltAndScale,
+    MoveToLayer(u16),
+    DeleteSelection,
+    LevelGroundUnder,
+    PaintSurfaceUnder,
     SetPlayerStart([f32; 3]),
     PlaceSelectedModel([f32; 3]),
+    PasteHere([f32; 3]),
     MoveCamera([f32; 3]),
     HideGameObject(u32, bool),
     SelectInside(bool),
@@ -92,7 +142,7 @@ pub enum RadialAction {
 
 enum SliceIcon {
     Phosphor(&'static str),
-    /// Custom vector glyph: an intact/broken fence split with a swap arrow.
+    /// Custom vector glyph: an intact/broken fence split with a crack line.
     VariantGlyph,
     /// 3D thumbnail texture (or `None` while loading asynchronously).
     Thumb(Option<TextureId>),
@@ -109,7 +159,18 @@ struct Slice {
     icon: SliceIcon,
     enabled: bool,
     has_submenu: bool,
+    danger: bool,
     outcome: SliceOutcome,
+}
+
+impl Slice {
+    fn action(label: String, detail: Option<String>, icon: SliceIcon, enabled: bool, act: RadialAction) -> Self {
+        Self { label, detail, icon, enabled, has_submenu: false, danger: false, outcome: SliceOutcome::Action(act) }
+    }
+
+    fn submenu(label: String, detail: Option<String>, icon: SliceIcon, target: RadialSubmenu) -> Self {
+        Self { label, detail, icon, enabled: true, has_submenu: true, danger: false, outcome: SliceOutcome::Enter(target) }
+    }
 }
 
 /// Renders the radial menu if open, returning an action once the user picks one.
@@ -164,33 +225,41 @@ pub fn show(
     let scale = (0.80 + 0.20 * open_t) * (0.90 + 0.10 * level_t) * user_scale;
     let alpha = open_t * level_t;
 
-    // Keyboard shortcuts: Esc closes, Backspace goes back.
+    // Keyboard shortcuts: Esc closes, Backspace goes up one level.
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         state.close();
         return None;
     }
     if ctx.input(|i| i.key_pressed(egui::Key::Backspace)) && state.submenu != RadialSubmenu::Root {
-        state.submenu = RadialSubmenu::Root;
+        state.submenu = state.submenu.parent();
         state.level_at = now;
         ctx.request_repaint();
         return None;
     }
 
-    // Mouse wheel pages through variants when there are multiple pages.
-    if let RadialSubmenu::Variants { page } = state.submenu {
-        let total_pages = state.variants.len().div_ceil(VARIANTS_PER_PAGE).max(1);
-        if total_pages > 1 {
-            let scroll_y = ctx.input(|i| i.raw_scroll_delta.y);
-            if scroll_y.abs() > 1.0 {
-                let next = if scroll_y < 0.0 {
-                    (page + 1) % total_pages
-                } else {
-                    (page + total_pages - 1) % total_pages
-                };
-                state.submenu = RadialSubmenu::Variants { page: next };
-                state.level_at = now;
-                ctx.request_repaint();
+    // Mouse wheel pages through Variants or Layer submenus when there are multiple pages.
+    let scroll_y = ctx.input(|i| i.raw_scroll_delta.y);
+    if scroll_y.abs() > 1.0 {
+        match state.submenu {
+            RadialSubmenu::Variants { page } => {
+                let total_pages = state.variants.len().div_ceil(VARIANTS_PER_PAGE).max(1);
+                if total_pages > 1 {
+                    let next = if scroll_y < 0.0 { (page + 1) % total_pages } else { (page + total_pages - 1) % total_pages };
+                    state.submenu = RadialSubmenu::Variants { page: next };
+                    state.level_at = now;
+                    ctx.request_repaint();
+                }
             }
+            RadialSubmenu::Layer { page } => {
+                let total_pages = state.layers.len().div_ceil(LAYERS_PER_PAGE).max(1);
+                if total_pages > 1 {
+                    let next = if scroll_y < 0.0 { (page + 1) % total_pages } else { (page + total_pages - 1) % total_pages };
+                    state.submenu = RadialSubmenu::Layer { page: next };
+                    state.level_at = now;
+                    ctx.request_repaint();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -199,11 +268,7 @@ pub fn show(
     let mut should_close = false;
 
     let area_id = Id::new("viewport_radial_menu");
-    let level_key: u8 = match state.submenu {
-        RadialSubmenu::Root => 0,
-        RadialSubmenu::Create => 1,
-        RadialSubmenu::Variants { page } => 10 + (page as u8),
-    };
+    let level_key = state.submenu.level_key();
 
     egui::Area::new(area_id)
         .order(egui::Order::Foreground)
@@ -275,16 +340,22 @@ pub fn show(
                     Stroke::NONE,
                 );
 
+                let accent_col = if slice.danger { pal.danger } else { pal.accent };
+                let hover_bg = if slice.danger {
+                    lerp_color(pal.card, pal.danger, 0.28)
+                } else {
+                    pal.accent_soft
+                };
                 let base_fill = if !slice.enabled {
                     mul_alpha(pal.panel, alpha * 0.72)
                 } else {
-                    let bg = lerp_color(pal.card, pal.accent_soft, hover_t * 0.85);
+                    let bg = lerp_color(pal.card, hover_bg, hover_t * 0.85);
                     mul_alpha(bg, alpha * (0.93 + 0.05 * hover_t))
                 };
                 let edge_col = if !slice.enabled {
                     mul_alpha(pal.border, alpha * 0.5)
                 } else {
-                    mul_alpha(lerp_color(pal.border, pal.accent, hover_t), alpha * (0.85 + 0.15 * hover_t))
+                    mul_alpha(lerp_color(pal.border, accent_col, hover_t), alpha * (0.85 + 0.15 * hover_t))
                 };
 
                 draw_ring_sector(
@@ -297,7 +368,7 @@ pub fn show(
                     a0 + ga_out,
                     a1 - ga_out,
                     base_fill,
-                    Stroke::new(1.0 + 0.8 * hover_t, edge_col),
+                    Stroke::new(1.0_f32 + 0.8_f32 * hover_t, edge_col),
                 );
 
                 // Submenu outer arc indicator.
@@ -312,6 +383,8 @@ pub fn show(
                 let content_center = sc + Vec2::angled(a_mid) * mid_r;
                 let fg = if !slice.enabled {
                     mul_alpha(pal.disabled, alpha)
+                } else if slice.danger {
+                    mul_alpha(lerp_color(pal.danger, pal.text_bright, hover_t * 0.35), alpha)
                 } else {
                     mul_alpha(lerp_color(pal.text, pal.text_bright, hover_t), alpha)
                 };
@@ -322,10 +395,12 @@ pub fn show(
                         let icon_size = (20.0 + 2.0 * hover_t) * scale;
                         painter.text(icon_pos, Align2::CENTER_CENTER, *glyph, FontId::proportional(icon_size), fg);
                         let label_pos = content_center + vec2(0.0, 12.0 * scale);
-                        let label_col = if slice.enabled {
-                            mul_alpha(lerp_color(pal.text_dim, pal.text_bright, hover_t), alpha)
-                        } else {
+                        let label_col = if !slice.enabled {
                             mul_alpha(pal.disabled, alpha)
+                        } else if slice.danger {
+                            mul_alpha(lerp_color(pal.danger, pal.text_bright, hover_t * 0.35), alpha)
+                        } else {
+                            mul_alpha(lerp_color(pal.text_dim, pal.text_bright, hover_t), alpha)
                         };
                         painter.text(label_pos, Align2::CENTER_CENTER, &slice.label, FontId::proportional(11.0 * scale), label_col);
                     }
@@ -356,7 +431,7 @@ pub fn show(
                         painter.rect_stroke(
                             thumb_rect,
                             CornerRadius::same(6),
-                            Stroke::new(1.0 + 0.6 * hover_t, mul_alpha(lerp_color(pal.outline, pal.accent, hover_t), alpha)),
+                            Stroke::new(1.0_f32 + 0.6_f32 * hover_t, mul_alpha(lerp_color(pal.outline, pal.accent, hover_t), alpha)),
                             egui::StrokeKind::Inside,
                         );
                         let label_pos = content_center + vec2(0.0, (thumb_sz * 0.5) + 4.0 * scale);
@@ -390,21 +465,24 @@ pub fn show(
                     let fg = mul_alpha(lerp_color(pal.text_dim, pal.text_bright, hub_hover_t), alpha);
                     painter.text(center, Align2::CENTER_CENTER, icons::X, FontId::proportional(15.0 * scale), fg);
                 }
-                RadialSubmenu::Create => {
-                    let fg = mul_alpha(lerp_color(pal.text, pal.text_bright, hub_hover_t), alpha);
-                    painter.text(center - vec2(0.0, 6.0 * scale), Align2::CENTER_CENTER, icons::ARROW_LEFT, FontId::proportional(15.0 * scale), fg);
-                    painter.text(center + vec2(0.0, 10.0 * scale), Align2::CENTER_CENTER, t("Back"), FontId::proportional(10.0 * scale), mul_alpha(pal.text_dim, alpha));
-                }
                 RadialSubmenu::Variants { page } => {
                     let fg = mul_alpha(lerp_color(pal.text, pal.text_bright, hub_hover_t), alpha);
                     let total_pages = state.variants.len().div_ceil(VARIANTS_PER_PAGE).max(1);
                     painter.text(center - vec2(0.0, 7.0 * scale), Align2::CENTER_CENTER, icons::ARROW_LEFT, FontId::proportional(15.0 * scale), fg);
-                    let sub = if total_pages > 1 {
-                        format!("{}/{}", page + 1, total_pages)
-                    } else {
-                        t("Back")
-                    };
+                    let sub = if total_pages > 1 { format!("{}/{}", page + 1, total_pages) } else { t("Back") };
                     painter.text(center + vec2(0.0, 10.0 * scale), Align2::CENTER_CENTER, sub, FontId::proportional(10.0 * scale), mul_alpha(pal.text_dim, alpha));
+                }
+                RadialSubmenu::Layer { page } => {
+                    let fg = mul_alpha(lerp_color(pal.text, pal.text_bright, hub_hover_t), alpha);
+                    let total_pages = state.layers.len().div_ceil(LAYERS_PER_PAGE).max(1);
+                    painter.text(center - vec2(0.0, 7.0 * scale), Align2::CENTER_CENTER, icons::ARROW_LEFT, FontId::proportional(15.0 * scale), fg);
+                    let sub = if total_pages > 1 { format!("{}/{}", page + 1, total_pages) } else { t("Back") };
+                    painter.text(center + vec2(0.0, 10.0 * scale), Align2::CENTER_CENTER, sub, FontId::proportional(10.0 * scale), mul_alpha(pal.text_dim, alpha));
+                }
+                _ => {
+                    let fg = mul_alpha(lerp_color(pal.text, pal.text_bright, hub_hover_t), alpha);
+                    painter.text(center - vec2(0.0, 6.0 * scale), Align2::CENTER_CENTER, icons::ARROW_LEFT, FontId::proportional(15.0 * scale), fg);
+                    painter.text(center + vec2(0.0, 10.0 * scale), Align2::CENTER_CENTER, t("Back"), FontId::proportional(10.0 * scale), mul_alpha(pal.text_dim, alpha));
                 }
             }
 
@@ -432,7 +510,7 @@ pub fn show(
                     if state.submenu == RadialSubmenu::Root {
                         should_close = true;
                     } else {
-                        next_submenu = Some(RadialSubmenu::Root);
+                        next_submenu = Some(state.submenu.parent());
                     }
                 } else if let Some(idx) = hovered_idx {
                     if let Some(slice) = slices.into_iter().nth(idx) {
@@ -455,7 +533,7 @@ pub fn show(
                 if state.submenu == RadialSubmenu::Root {
                     should_close = true;
                 } else {
-                    next_submenu = Some(RadialSubmenu::Root);
+                    next_submenu = Some(state.submenu.parent());
                 }
             }
         });
@@ -476,112 +554,122 @@ fn build_slices(state: &RadialState, thumbs: &mut Thumbnails, shift: bool) -> Ve
         RadialSubmenu::Root => {
             let mut out = Vec::new();
             if let Some((id, model, hidden)) = &state.game_pick {
-                let (icon, label) = if *hidden {
-                    (icons::EYE, t("Show"))
-                } else {
-                    (icons::EYE_SLASH, t("Hide"))
-                };
-                out.push(Slice {
-                    label,
-                    detail: Some(file_stem(model).to_string()),
-                    icon: SliceIcon::Phosphor(icon),
-                    enabled: true,
-                    has_submenu: false,
-                    outcome: SliceOutcome::Action(RadialAction::HideGameObject(*id, !*hidden)),
-                });
+                let (icon, label) = if *hidden { (icons::EYE, t("Show")) } else { (icons::EYE_SLASH, t("Hide")) };
+                out.push(Slice::action(label, Some(file_stem(model).to_string()), SliceIcon::Phosphor(icon), true, RadialAction::HideGameObject(*id, !*hidden)));
             }
             if state.areas > 0 {
-                out.push(Slice {
-                    label: t("Select inside"),
-                    detail: Some(t("Select objects inside")),
-                    icon: SliceIcon::Phosphor(icons::SELECTION_ALL),
-                    enabled: true,
-                    has_submenu: false,
-                    outcome: SliceOutcome::Action(RadialAction::SelectInside(shift)),
-                });
+                out.push(Slice::action(t("Select inside"), Some(t("Select objects inside")), SliceIcon::Phosphor(icons::SELECTION_ALL), true, RadialAction::SelectInside(shift)));
             }
-            if let Some(model) = &state.selected_model {
+            if state.selected_model.is_some() {
                 if !state.variants.is_empty() {
-                    out.push(Slice {
-                        label: tf("Variants ({0})", &[&state.variants.len().to_string()]),
-                        detail: Some(t("Replace with a variant of this object")),
-                        icon: SliceIcon::VariantGlyph,
-                        enabled: true,
-                        has_submenu: true,
-                        outcome: SliceOutcome::Enter(RadialSubmenu::Variants { page: 0 }),
-                    });
+                    out.push(Slice::submenu(
+                        tf("Variants ({0})", &[&state.variants.len().to_string()]),
+                        Some(t("Replace with a variant of this object")),
+                        SliceIcon::VariantGlyph,
+                        RadialSubmenu::Variants { page: 0 },
+                    ));
                 }
-                out.push(Slice {
-                    label: t("Create"),
-                    detail: Some(t("Create prefab, preset or forest preset")),
-                    icon: SliceIcon::Phosphor(icons::PLUS_CIRCLE),
-                    enabled: true,
-                    has_submenu: true,
-                    outcome: SliceOutcome::Enter(RadialSubmenu::Create),
-                });
-                out.push(Slice {
-                    label: t("Browser"),
-                    detail: Some(model.clone()),
-                    icon: SliceIcon::Phosphor(icons::FOLDER_OPEN),
-                    enabled: true,
-                    has_submenu: false,
-                    outcome: SliceOutcome::Action(RadialAction::ShowInBrowser(model.clone())),
-                });
-            }
-            if let Some(h) = state.target_ground {
-                out.push(Slice {
-                    label: t("Place model"),
-                    detail: Some(t("Place selected model here")),
-                    icon: SliceIcon::Phosphor(icons::CUBE),
-                    enabled: state.can_place_model,
-                    has_submenu: false,
-                    outcome: SliceOutcome::Action(RadialAction::PlaceSelectedModel(h)),
-                });
-                out.push(Slice {
-                    label: t("Camera"),
-                    detail: Some(t("Move camera here")),
-                    icon: SliceIcon::Phosphor(icons::VIDEO_CAMERA),
-                    enabled: true,
-                    has_submenu: false,
-                    outcome: SliceOutcome::Action(RadialAction::MoveCamera(h)),
-                });
-                out.push(Slice {
-                    label: t("Player start"),
-                    detail: Some(t("Set player start here")),
-                    icon: SliceIcon::Phosphor(icons::MAP_PIN),
-                    enabled: true,
-                    has_submenu: false,
-                    outcome: SliceOutcome::Action(RadialAction::SetPlayerStart(h)),
-                });
+                out.push(Slice::submenu(
+                    t("Edit"),
+                    Some(t("Align, duplicate, reset, move to layer or delete")),
+                    SliceIcon::Phosphor(icons::PENCIL_SIMPLE),
+                    RadialSubmenu::Edit,
+                ));
+                if !state.ground_locked {
+                    out.push(Slice::submenu(
+                        t("Ground"),
+                        Some(t("Level terrain or paint surface under selection")),
+                        SliceIcon::Phosphor(icons::MOUNTAINS),
+                        RadialSubmenu::Ground,
+                    ));
+                }
+                out.push(Slice::submenu(
+                    t("Create"),
+                    Some(t("Create prefab, preset or forest preset")),
+                    SliceIcon::Phosphor(icons::PLUS_CIRCLE),
+                    RadialSubmenu::Create,
+                ));
+                out.push(Slice::submenu(
+                    t("Model"),
+                    Some(t("Pick for placing, show in browser or select same")),
+                    SliceIcon::Phosphor(icons::CUBE),
+                    RadialSubmenu::Model,
+                ));
+                if state.target_ground.is_some() {
+                    out.push(Slice::submenu(
+                        t("Spot"),
+                        Some(t("Place model, paste here, move camera or set player start")),
+                        SliceIcon::Phosphor(icons::MAP_PIN),
+                        RadialSubmenu::Spot,
+                    ));
+                }
+            } else if let Some(h) = state.target_ground {
+                // Empty ground: 4 direct slices with no unnecessary nesting.
+                out.extend(spot_slices(state, h));
             }
             out
         }
         RadialSubmenu::Create => vec![
-            Slice {
-                label: t("Prefab"),
-                detail: Some(t("Create prefab from the selection")),
-                icon: SliceIcon::Phosphor(icons::PACKAGE),
-                enabled: true,
-                has_submenu: false,
-                outcome: SliceOutcome::Action(RadialAction::CreatePrefab),
-            },
-            Slice {
-                label: t("Preset"),
-                detail: Some(t("Create preset from the selection")),
-                icon: SliceIcon::Phosphor(icons::SQUARES_FOUR),
-                enabled: true,
-                has_submenu: false,
-                outcome: SliceOutcome::Action(RadialAction::CreatePreset),
-            },
-            Slice {
-                label: t("Forest"),
-                detail: Some(t("Create forest preset from the selection")),
-                icon: SliceIcon::Phosphor(icons::TREE_EVERGREEN),
-                enabled: true,
-                has_submenu: false,
-                outcome: SliceOutcome::Action(RadialAction::CreateForestPreset),
-            },
+            Slice::action(t("Prefab"), Some(t("Create prefab from the selection")), SliceIcon::Phosphor(icons::PACKAGE), true, RadialAction::CreatePrefab),
+            Slice::action(t("Preset"), Some(t("Create preset from the selection")), SliceIcon::Phosphor(icons::SQUARES_FOUR), true, RadialAction::CreatePreset),
+            Slice::action(t("Forest"), Some(t("Create forest preset from the selection")), SliceIcon::Phosphor(icons::TREE_EVERGREEN), true, RadialAction::CreateForestPreset),
         ],
+        RadialSubmenu::Edit => {
+            let mut out = vec![
+                Slice::action(t("Align"), Some(t("Align to the ground")), SliceIcon::Phosphor(icons::ARROW_LINE_DOWN), true, RadialAction::AlignToGround),
+                Slice::action(t("Duplicate"), Some(t("Duplicate selection")), SliceIcon::Phosphor(icons::COPY), true, RadialAction::Duplicate),
+                Slice::action(t("Reset"), Some(t("Reset tilt and scale")), SliceIcon::Phosphor(icons::ARROW_COUNTER_CLOCKWISE), true, RadialAction::ResetTiltAndScale),
+            ];
+            if !state.layers.is_empty() {
+                out.push(Slice::submenu(t("Layer"), Some(t("Move selection to another layer")), SliceIcon::Phosphor(icons::STACK), RadialSubmenu::Layer { page: 0 }));
+            }
+            let mut del = Slice::action(t("Delete"), Some(t("Delete selection")), SliceIcon::Phosphor(icons::TRASH), true, RadialAction::DeleteSelection);
+            del.danger = true;
+            out.push(del);
+            out
+        }
+        RadialSubmenu::Layer { page } => {
+            let total = state.layers.len();
+            let total_pages = total.div_ceil(LAYERS_PER_PAGE).max(1);
+            let page = page.min(total_pages - 1);
+            let start = page * LAYERS_PER_PAGE;
+            let end = (start + LAYERS_PER_PAGE).min(total);
+            let mut out: Vec<Slice> = state.layers[start..end]
+                .iter()
+                .map(|(id, name)| {
+                    let is_cur = state.current_layer == Some(*id);
+                    let short = truncate_label(name, 14);
+                    let icon = if is_cur { icons::CHECK_CIRCLE } else { icons::STACK };
+                    Slice::action(short, Some(name.clone()), SliceIcon::Phosphor(icon), !is_cur, RadialAction::MoveToLayer(*id))
+                })
+                .collect();
+            if total_pages > 1 {
+                let next_page = (page + 1) % total_pages;
+                out.push(Slice::submenu(
+                    t("Next page"),
+                    Some(tf("Page {0} of {1}", &[&(next_page + 1).to_string(), &total_pages.to_string()])),
+                    SliceIcon::Phosphor(icons::ARROW_RIGHT),
+                    RadialSubmenu::Layer { page: next_page },
+                ));
+            }
+            out
+        }
+        RadialSubmenu::Ground => vec![
+            Slice::action(t("Level ground"), Some(t("Level the ground under the selected objects")), SliceIcon::Phosphor(icons::MOUNTAINS), true, RadialAction::LevelGroundUnder),
+            Slice::action(t("Paint surface"), Some(t("Paint a surface under the selected objects")), SliceIcon::Phosphor(icons::PAINT_BRUSH), true, RadialAction::PaintSurfaceUnder),
+        ],
+        RadialSubmenu::Model => {
+            let Some(m) = &state.selected_model else { return Vec::new() };
+            vec![
+                Slice::action(t("Pick model"), Some(t("Use this model for placing")), SliceIcon::Phosphor(icons::EYEDROPPER), true, RadialAction::PickModel(m.clone())),
+                Slice::action(t("Browser"), Some(m.clone()), SliceIcon::Phosphor(icons::FOLDER_OPEN), true, RadialAction::ShowInBrowser(m.clone())),
+                Slice::action(t("Select same"), Some(t("Select all objects of this model")), SliceIcon::Phosphor(icons::SELECTION_ALL), true, RadialAction::SelectSameModel(m.clone())),
+            ]
+        }
+        RadialSubmenu::Spot => match state.target_ground {
+            Some(h) => spot_slices(state, h),
+            None => Vec::new(),
+        },
         RadialSubmenu::Variants { page } => {
             let total = state.variants.len();
             let total_pages = total.div_ceil(VARIANTS_PER_PAGE).max(1);
@@ -592,30 +680,53 @@ fn build_slices(state: &RadialState, thumbs: &mut Thumbnails, shift: bool) -> Ve
                 .iter()
                 .map(|v| {
                     let tex = thumbs.get(&v.path).map(|t| t.id());
-                    Slice {
-                        label: translate_variant_label(v),
-                        detail: Some(file_stem(&v.path).to_string()),
-                        icon: SliceIcon::Thumb(tex),
-                        enabled: true,
-                        has_submenu: false,
-                        outcome: SliceOutcome::Action(RadialAction::ReplaceVariant(v.path.clone())),
-                    }
+                    Slice::action(
+                        translate_variant_label(v),
+                        Some(file_stem(&v.path).to_string()),
+                        SliceIcon::Thumb(tex),
+                        true,
+                        RadialAction::ReplaceVariant(v.path.clone()),
+                    )
                 })
                 .collect();
+            // Random variant / mix option (exclude FreeHeight `_nolc` twins from random visual mix).
+            let pool: Vec<String> = state.variants.iter().filter(|v| v.kind != VariantKind::FreeHeight).map(|v| v.path.clone()).collect();
+            if !pool.is_empty() {
+                out.push(Slice::action(
+                    t("Random"),
+                    Some(t("Replace with a random variant (mixes when several are selected)")),
+                    SliceIcon::Phosphor(icons::SHUFFLE),
+                    true,
+                    RadialAction::ReplaceRandomVariant(pool),
+                ));
+            }
             if total_pages > 1 {
                 let next_page = (page + 1) % total_pages;
-                out.push(Slice {
-                    label: t("Next page"),
-                    detail: Some(tf("Page {0} of {1}", &[&(next_page + 1).to_string(), &total_pages.to_string()])),
-                    icon: SliceIcon::Phosphor(icons::ARROW_RIGHT),
-                    enabled: true,
-                    has_submenu: true,
-                    outcome: SliceOutcome::Enter(RadialSubmenu::Variants { page: next_page }),
-                });
+                out.push(Slice::submenu(
+                    t("Next page"),
+                    Some(tf("Page {0} of {1}", &[&(next_page + 1).to_string(), &total_pages.to_string()])),
+                    SliceIcon::Phosphor(icons::ARROW_RIGHT),
+                    RadialSubmenu::Variants { page: next_page },
+                ));
             }
             out
         }
     }
+}
+
+fn spot_slices(state: &RadialState, h: [f32; 3]) -> Vec<Slice> {
+    vec![
+        Slice::action(t("Place model"), Some(t("Place selected model here")), SliceIcon::Phosphor(icons::CUBE), state.can_place_model, RadialAction::PlaceSelectedModel(h)),
+        Slice::action(t("Paste here"), Some(t("Paste copied objects here")), SliceIcon::Phosphor(icons::CLIPBOARD_TEXT), state.can_paste, RadialAction::PasteHere(h)),
+        Slice::action(t("Camera"), Some(t("Move camera here")), SliceIcon::Phosphor(icons::VIDEO_CAMERA), true, RadialAction::MoveCamera(h)),
+        Slice::action(t("Player start"), Some(t("Set player start here")), SliceIcon::Phosphor(icons::MAP_PIN), true, RadialAction::SetPlayerStart(h)),
+    ]
+}
+
+fn truncate_label(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let taken: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() { format!("{taken}…") } else { taken }
 }
 
 fn translate_variant_label(v: &ModelVariant) -> String {
@@ -632,6 +743,7 @@ fn translate_variant_label(v: &ModelVariant) -> String {
         (VariantKind::Part, "Open") => t("Open"),
         (VariantKind::Part, "Left") => t("Left"),
         (VariantKind::Part, "Right") => t("Right"),
+        (VariantKind::FreeHeight, "Standard") => t("Standard"),
         _ => v.label.clone(),
     }
 }
@@ -641,8 +753,7 @@ fn file_stem(path: &str) -> &str {
     name.strip_suffix(".p3d").or_else(|| name.strip_suffix(".P3D")).unwrap_or(name)
 }
 
-/// Custom vector icon for object variants: left half intact fence/panel, right half cracked/breached,
-/// with a swap indicator.
+/// Custom vector icon for object variants: left half intact fence/panel, right half cracked/breached.
 fn draw_variant_glyph(painter: &egui::Painter, rect: Rect, fg: Color32, accent: Color32) {
     let at = |x: f32, y: f32| pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
     let stroke = Stroke::new(1.6_f32, fg);

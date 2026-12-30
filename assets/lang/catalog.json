@@ -29118,5 +29118,120 @@
     "pl": "Następna strona",
     "de": "Nächste Seite",
     "ru": "След. страница"
+  },
+  "Align, duplicate, reset, move to layer or delete": {
+    "pl": "Dopasuj, powiel, zresetuj, przenieś na warstwę lub usuń",
+    "de": "Ausrichten, duplizieren, zurücksetzen, Ebene wechseln oder löschen",
+    "ru": "Выровнять, дублировать, сбросить, сменить слой или удалить"
+  },
+  "Level terrain or paint surface under selection": {
+    "pl": "Wyrównaj teren lub pomaluj powierzchnię pod zaznaczeniem",
+    "de": "Gelände ebnen oder Oberfläche unter der Auswahl malen",
+    "ru": "Выровнять рельеф или покрасить поверхность под выделением"
+  },
+  "Pick for placing, show in browser or select same": {
+    "pl": "Pobierz do stawiania, pokaż w przeglądarce lub zaznacz takie same",
+    "de": "Zum Platzieren aufnehmen, im Browser zeigen oder gleiche auswählen",
+    "ru": "Взять для расстановки, показать в браузере или выбрать такие же"
+  },
+  "Spot": {
+    "pl": "Miejsce",
+    "de": "Stelle",
+    "ru": "Точка"
+  },
+  "Place model, paste here, move camera or set player start": {
+    "pl": "Postaw model, wklej tutaj, przenieś kamerę lub ustaw start gracza",
+    "de": "Modell setzen, hier einfügen, Kamera bewegen oder Spielerstart setzen",
+    "ru": "Поставить модель, вставить сюда, перенести камеру или задать старт игрока"
+  },
+  "Align": {
+    "pl": "Dopasuj",
+    "de": "Ausrichten",
+    "ru": "Выровнять"
+  },
+  "Duplicate selection": {
+    "pl": "Powiel zaznaczenie",
+    "de": "Auswahl duplizieren",
+    "ru": "Дублировать выделение"
+  },
+  "Reset tilt and scale": {
+    "pl": "Zresetuj przechył i skalę",
+    "de": "Neigung und Skalierung zurücksetzen",
+    "ru": "Сбросить наклон и масштаб"
+  },
+  "Move selection to another layer": {
+    "pl": "Przenieś zaznaczenie na inną warstwę",
+    "de": "Auswahl auf eine andere Ebene verschieben",
+    "ru": "Переместить выделение на другой слой"
+  },
+  "Delete selection": {
+    "pl": "Usuń zaznaczenie",
+    "de": "Auswahl löschen",
+    "ru": "Удалить выделение"
+  },
+  "Level ground": {
+    "pl": "Wyrównaj teren",
+    "de": "Gelände ebnen",
+    "ru": "Выровнять рельеф"
+  },
+  "Level the ground under the selected objects": {
+    "pl": "Wyrównaj teren pod zaznaczonymi obiektami",
+    "de": "Gelände unter den ausgewählten Objekten ebnen",
+    "ru": "Выровнять рельеф под выбранными объектами"
+  },
+  "Paint surface": {
+    "pl": "Pomaluj teren",
+    "de": "Oberfläche malen",
+    "ru": "Покрасить грунт"
+  },
+  "Paint a surface under the selected objects": {
+    "pl": "Pomaluj powierzchnię pod zaznaczonymi obiektami",
+    "de": "Oberfläche unter den ausgewählten Objekten malen",
+    "ru": "Покрасить поверхность под выбранными объектами"
+  },
+  "Pick model": {
+    "pl": "Stawiaj ten model",
+    "de": "Modell aufnehmen",
+    "ru": "Взять модель"
+  },
+  "Use this model for placing": {
+    "pl": "Użyj tego modelu w narzędziu Stawianie",
+    "de": "Dieses Modell zum Platzieren verwenden",
+    "ru": "Использовать эту модель для расстановки"
+  },
+  "Select same": {
+    "pl": "Zaznacz takie same",
+    "de": "Gleiche auswählen",
+    "ru": "Выбрать такие же"
+  },
+  "Select all objects of this model": {
+    "pl": "Zaznacz wszystkie obiekty tego modelu na mapie",
+    "de": "Alle Objekte dieses Modells auf der Karte auswählen",
+    "ru": "Выбрать все объекты этой модели на карте"
+  },
+  "Replace with a random variant (mixes when several are selected)": {
+    "pl": "Podmień na losowy wariant (miesza warianty przy wielu obiektach)",
+    "de": "Durch eine zufällige Variante ersetzen (mischt bei mehreren Objekten)",
+    "ru": "Заменить случайным вариантом (перемешивает при выборе нескольких)"
+  },
+  "Paste here": {
+    "pl": "Wklej tutaj",
+    "de": "Hier einfügen",
+    "ru": "Вставить сюда"
+  },
+  "Paste copied objects here": {
+    "pl": "Wklej skopiowane obiekty w tym miejscu",
+    "de": "Kopierte Objekte hier einfügen",
+    "ru": "Вставить скопированные объекты сюда"
+  },
+  "Standard": {
+    "pl": "Standardowy",
+    "de": "Standard",
+    "ru": "Обычный"
+  },
+  "Selected {0} objects": {
+    "pl": "Zaznaczono obiektów: {0}",
+    "de": "{0} Objekte ausgewählt",
+    "ru": "Выбрано объектов: {0}"
   }
 }

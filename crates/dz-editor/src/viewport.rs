@@ -7552,17 +7552,83 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
             let variants = shown_model.as_deref().map(|m| app.db.variants_in(&app.assets, m)).unwrap_or_default();
             let now = ctx.input(|i| i.time);
             let target = app.context_ground.or(hover);
-            app.radial_menu.open_at(at, now, shown_model.clone(), variants, target, game_pick.clone(), areas, app.place.model.is_some());
+            let (layers, current_layer) = app.doc.as_ref().map_or((Vec::new(), None), |d| {
+                let ls: Vec<(u16, String)> = d
+                    .world
+                    .object_layers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| !l.deleted)
+                    .map(|(i, l)| (i as u16, l.name.clone()))
+                    .collect();
+                let cur = app.selection.iter().next().and_then(|id| d.world.objects.get(*id)).map(|o| o.layer());
+                (ls, cur)
+            });
+            app.radial_menu.open_at(
+                at,
+                now,
+                crate::radial_menu::RadialContext {
+                    selected_model: shown_model.clone(),
+                    variants,
+                    target_ground: target,
+                    game_pick: game_pick.clone(),
+                    areas,
+                    can_place_model: app.place.model.is_some(),
+                    can_paste: app.last_copy.is_some() || !app.selection.is_empty(),
+                    ground_locked: app.ground_locked(),
+                    layers,
+                    current_layer,
+                },
+            );
         }
         if app.radial_menu.open && rect.contains(app.radial_menu.center) {
             if let Some(act) = crate::radial_menu::show(&ctx, rect, &mut app.radial_menu, &mut app.thumbs, app.settings.radial_menu_scale) {
                 use crate::radial_menu::RadialAction as A;
                 match act {
-                    A::ReplaceVariant(path) => replace_variant = Some(path),
+                    A::ReplaceVariant(path) => {
+                        let is_nolc_upgrade = shown_model
+                            .as_deref()
+                            .and_then(|m| app.db.free_variant(m))
+                            .is_some_and(|free| free.eq_ignore_ascii_case(&path));
+                        if is_nolc_upgrade {
+                            app.use_free_variants();
+                        } else {
+                            replace_variant = Some(path);
+                        }
+                    }
+                    A::ReplaceRandomVariant(mut pool) => {
+                        if !pool.is_empty() {
+                            if app.selection.len() <= 1 {
+                                app.row_seed = app.row_seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                                let idx = (app.row_seed >> 33) as usize % pool.len();
+                                replace_variant = Some(pool.swap_remove(idx));
+                            } else {
+                                if let Some(cur) = &shown_model {
+                                    pool.push(cur.clone());
+                                }
+                                app.replace_selection(&pool);
+                            }
+                        }
+                    }
                     A::CreatePrefab => make_prefab = true,
                     A::CreatePreset => make_preset = true,
                     A::CreateForestPreset => make_forest = true,
                     A::ShowInBrowser(m) => reveal = Some(m),
+                    A::PickModel(m) => {
+                        app.place.model = Some(m);
+                        app.mode = Mode::Place;
+                    }
+                    A::SelectSameModel(m) => app.select_same_model(&m),
+                    A::AlignToGround => app.align_selection_to_ground(),
+                    A::Duplicate => app.duplicate_selection(),
+                    A::ResetTiltAndScale => app.reset_selection_tilt_and_scale(),
+                    A::MoveToLayer(id) => app.layer_action(crate::app::LayerAction::MoveSelection(id)),
+                    A::DeleteSelection => app.delete_selection(),
+                    A::LevelGroundUnder => {
+                        let f = app.place.pad_falloff;
+                        app.add_pads_for_selection(f);
+                    }
+                    A::PaintSurfaceUnder => crate::maskmods::stamp_under_selection(app),
                     A::SetPlayerStart(h) => {
                         if let Some(d) = app.doc.as_mut() {
                             d.world.meta.spawn = [h[0], h[2]];
@@ -7573,6 +7639,10 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
                         if let Some(m) = app.place.model.clone() {
                             place_model(app, &m, h[0], h[2]);
                         }
+                    }
+                    A::PasteHere(h) => {
+                        app.cursor_ground = Some(h);
+                        app.paste_at_cursor(app.last_copy.is_some());
                     }
                     A::MoveCamera(h) => {
                         app.camera.pos = [h[0], h[1] + 25.0, h[2]];

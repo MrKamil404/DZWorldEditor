@@ -70,12 +70,16 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   also offers **Quick preview** starting at Player start).
 * **Tools** (left): the settings of the current tab. The panel is named after the tab.
 * **Viewport**: the map in 3D, in 2D, or both side by side, with a thin yellow frame. Right-click in
-  the view to open the radial context menu: swap the selected object for a sibling variant (such as
-  a damaged, holed, corner or pole fence piece, shown with 3D thumbnails), create a prefab, preset
-  or forest preset from the selection, reveal the model in the Content Browser, place the selected
-  model, move the camera or set the player start. Change its size in **Settings > Display > Radial
-  menu size**, or switch back to the classic list in **Settings > General > Use radial context menu
-  in viewport**.
+  the view to open the radial context menu. On a selected object it offers six submenus: **Variants**
+  (swap for damaged, holed, ruin, colour, plant, part or `_nolc` free-height variants with 3D
+  thumbnails, plus **Random** to pick or mix variants and **Next page** when there are many),
+  **Edit** (align to ground, duplicate, reset tilt and scale, move to another layer, delete),
+  **Ground** (level terrain or paint surface under the selection), **Create** (prefab, preset or
+  forest preset), **Model** (pick for placing, reveal in Content Browser, select all of this model),
+  and **Spot** (place selected model, paste here, move camera, set player start). Right-clicking
+  empty ground shows the four **Spot** actions directly. Change its size in **Settings > Display >
+  Radial menu size**, or switch back to the classic list in **Settings > General > Use radial
+  context menu in viewport**.
 * **Outliner** (right): terrain, mask and satellite modifiers, generators, roads and object
   layers. Click one to select it; the **Details** below it shows and changes what is selected.
   The arrow beside an object layer lists its objects: click one to select it, double-click to move
