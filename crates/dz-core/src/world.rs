@@ -99,6 +99,9 @@ pub struct WorldMeta {
     /// world stays as the game has it and what is added goes to the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_map: Option<crate::game_map::GameMap>,
+    /// Last 3D viewport camera position saved with the project so reopening starts at the same spot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_camera: Option<SavedView>,
 }
 
 /// A place of the 3D camera: where it stands and which way it looks, in degrees.
@@ -305,7 +308,7 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, planner: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), ivy_skip: Vec::new(), signs: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, last_camera: None, planner: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), ivy_skip: Vec::new(), signs: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }

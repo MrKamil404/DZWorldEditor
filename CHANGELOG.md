@@ -41,6 +41,7 @@
 
 ### Changed
 
+- **Camera position is saved with the project.** Saving a project remembers where the 3D camera is, so reopening the project starts in the same spot.
 - **Faster map builds (Build / F7).** Unchanged PBOs are now skipped instead of being rebuilt every time, remaining PBOs are built and signed in parallel, and `navmesh` and `ce` pack directly without copying through AddonBuilder. Exporting also leaves unchanged configs and mission files untouched so only the parts you edited are repacked.
 - **Unified sidebar buttons in Settings and the Mission editor.** The navigation sidebars in **Settings** and the **Mission editor** now share the launcher's sidebar button style with an active accent bar on the left.
 - **Generate and Seed stay pinned at the top of a generator's Details.** The **Generate** button and the **Seed** field with a dice button to pick another seed stay in a bar above the scrolling list of settings, so you do not have to scroll back to run the generator or try another seed. Every generator with a seed now has the dice button too.

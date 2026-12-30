@@ -2827,8 +2827,16 @@ impl App {
         self.top_center = center;
         self.top_mpp = side / 900.0;
         let ground = world.height.sample(center[0], center[1]).max(0.0);
-        self.camera.pos = [(center[0] - side * 0.15).clamp(0.0, side), ground + side * 0.09, (center[1] - side * 0.2).clamp(0.0, side)];
-        self.camera.look_at([center[0], ground, center[1]]);
+        if let Some(cam) = world.meta.last_camera.as_ref().filter(|c| {
+            c.pos.iter().all(|v| v.is_finite()) && c.yaw.is_finite() && c.pitch.is_finite()
+        }) {
+            self.camera.pos = cam.pos;
+            self.camera.yaw = cam.yaw.to_radians();
+            self.camera.pitch = cam.pitch.to_radians().clamp(-1.54, 1.54);
+        } else {
+            self.camera.pos = [(center[0] - side * 0.15).clamp(0.0, side), ground + side * 0.09, (center[1] - side * 0.2).clamp(0.0, side)];
+            self.camera.look_at([center[0], ground, center[1]]);
+        }
         let road_project = world.road_project.clone().filter(|p| p.is_file());
         if let Some(d) = &dir {
             self.settings.remember(d.clone());
@@ -3106,7 +3114,14 @@ impl App {
         if needs_mods {
             self.ensure_mod_layers();
         }
+        let cam = self.walk.as_ref().map_or(self.camera, |w| w.saved_camera);
         let Some(doc) = &mut self.doc else { return };
+        doc.world.meta.last_camera = Some(dz_core::world::SavedView {
+            name: String::new(),
+            pos: cam.pos,
+            yaw: cam.yaw.to_degrees(),
+            pitch: cam.pitch.to_degrees(),
+        });
         let same = target.is_none();
         let Some(dir) = target.or_else(|| doc.dir.clone()) else {
             if !autosave {
