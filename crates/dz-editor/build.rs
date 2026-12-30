@@ -157,11 +157,31 @@ fn compile_windows_icon() {
     println!("cargo:rustc-link-arg={}", obj_file.display());
 }
 
+fn compress_asset(rel_path: &str, out_name: &str) {
+    use flate2::write::DeflateEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    println!("cargo:rerun-if-changed={rel_path}");
+    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir is set"));
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is set"));
+    let raw = fs::read(manifest_dir.join(rel_path))
+        .unwrap_or_else(|e| panic!("read asset {rel_path}: {e}"));
+    let mut enc = DeflateEncoder::new(Vec::new(), Compression::best());
+    enc.write_all(&raw).expect("compress asset");
+    let compressed = enc.finish().expect("finish asset compression");
+    fs::write(out_dir.join(out_name), compressed)
+        .unwrap_or_else(|e| panic!("write compressed asset {out_name}: {e}"));
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=../../assets/app-icon.ico");
     println!("cargo:rerun-if-env-changed=WindowsSdkDir");
     println!("cargo:rerun-if-env-changed=WindowsSDKVersion");
     println!("cargo:rerun-if-env-changed=VCToolsInstallDir");
+
+    compress_asset("../../assets/lang/catalog.json", "catalog.json.deflate");
+    compress_asset("../../CHANGELOG.md", "CHANGELOG.md.deflate");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")

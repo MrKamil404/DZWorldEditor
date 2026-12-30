@@ -29,4 +29,22 @@ strip = true
 
 [profile.dist]
 inherits = "release"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
+
+# Keep full speed on hot computational crates (generators, forests, roads, images, compression).
+[profile.dist.package.dz-core]
+opt-level = 3
+
+[profile.dist.package.forest-core]
+opt-level = 3
+
+[profile.dist.package.road-core]
+opt-level = 3
+
+[profile.dist.package.image]
+opt-level = 3
+
+[profile.dist.package.flate2]
+opt-level = 3

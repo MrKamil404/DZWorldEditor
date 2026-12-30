@@ -78,6 +78,7 @@
 
 ### Performance
 
+- **Smaller executable.** Release builds of `DZWorldEditor.exe` are about 28% smaller (from ~74 MB down to ~53 MB) by compressing embedded translations and changelog, using Windows system fonts, and optimizing UI code for size while keeping full speed on generators and map processing.
 - **Faster map builds (Build / F7).** Unchanged PBOs are skipped instead of rebuilt, remaining PBOs build and sign in parallel with a streaming PBO writer, and `navmesh` and `ce` pack directly without copying through AddonBuilder. Unchanged configs and mission files are also left untouched on export.
 - **Smoother editor on large maps.** Outliner rows outside the viewport are no longer built, distant roads and shapes draw with fewer points, the **Generated roads** tool stays responsive with many roads and bridges, and road pathfinding is faster on large maps.
 - **Faster Fields generator painting.** Hundreds of fields on a large map now paint in seconds instead of checking every field for each pixel.

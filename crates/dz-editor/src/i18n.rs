@@ -7,7 +7,16 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
 
-const CATALOG: &str = include_str!("../../../assets/lang/catalog.json");
+const CATALOG_DEFLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalog.json.deflate"));
+
+fn catalog_json() -> String {
+    use std::io::Read;
+    let mut out = String::new();
+    flate2::read::DeflateDecoder::new(CATALOG_DEFLATE)
+        .read_to_string(&mut out)
+        .expect("embedded catalog.json deflate is valid");
+    out
+}
 
 /// The languages the editor comes with, in the order of the menu. Each but English has its
 /// text in the catalog.
@@ -24,7 +33,8 @@ struct State {
 fn state() -> &'static RwLock<State> {
     static S: OnceLock<RwLock<State>> = OnceLock::new();
     S.get_or_init(|| {
-        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(CATALOG).expect("catalog.json is valid");
+        let catalog = catalog_json();
+        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(&catalog).expect("catalog.json is valid");
         let mut tables: HashMap<String, HashMap<String, String>> = HashMap::new();
         for (en, per) in raw {
             for (code, text) in per {
@@ -182,7 +192,8 @@ mod tests {
         collect(&src, &mut keys);
         // Strings that exist only inside this test's own needles.
         keys.remove("");
-        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(CATALOG).unwrap();
+        let catalog = catalog_json();
+        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(&catalog).unwrap();
         let missing: Vec<_> = keys.iter().filter(|k| !complete(&raw, k)).collect();
         assert!(missing.is_empty(), "{} untranslated: {missing:#?}", missing.len());
     }
@@ -191,7 +202,8 @@ mod tests {
     /// calls above cannot find.
     #[test]
     fn names_from_the_core_are_translated() {
-        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(CATALOG).unwrap();
+        let catalog = catalog_json();
+        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(&catalog).unwrap();
         let built_in_objs = dz_core::library::built_in_objects();
         let built_in_pfs = dz_core::library::built_in_prefabs();
         let landform_steps = dz_core::landform::StepKind::all();
@@ -257,7 +269,8 @@ mod tests {
 
     #[test]
     fn placeholders_survive_translation() {
-        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(CATALOG).unwrap();
+        let catalog = catalog_json();
+        let raw: HashMap<String, HashMap<String, String>> = serde_json::from_str(&catalog).unwrap();
         for (en, per) in &raw {
             for (code, text) in per {
                 for i in 0..4 {

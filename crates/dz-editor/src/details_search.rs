@@ -212,9 +212,7 @@ mod tests {
     /// how high it is.
     fn panel(search: &str) -> (bool, Vec<&'static str>, f32) {
         let ctx = egui::Context::default();
-        let mut fonts = egui::FontDefinitions::default();
-        fonts.families.insert(egui::FontFamily::Name(crate::icons::STRONG.into()), fonts.families[&egui::FontFamily::Proportional].clone());
-        ctx.set_fonts(fonts);
+        crate::icons::install(&ctx);
         let (mut out, mut seen, mut high) = (false, Vec::new(), 0.0);
         let mut on = true;
         for _ in 0..2 {

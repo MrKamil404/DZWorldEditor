@@ -10,21 +10,33 @@ pub fn strong(size: f32) -> eframe::egui::FontId {
     eframe::egui::FontId::new(size, eframe::egui::FontFamily::Name(STRONG.into()))
 }
 
-/// Sets the text font and adds the icon font after it, so that any label can hold icons. The
-/// text is in Segoe UI, the font of Windows and of Workbench, read from the system so that it
-/// is not shipped with the program; egui's own font stands in where it is missing.
+/// Sets the text fonts and adds the icon font after them, so that any label can hold icons.
+/// Text uses Windows system fonts (Segoe UI and Consolas) read from disk so that egui's bundled
+/// fallback fonts do not have to be shipped inside the executable.
 pub fn install(ctx: &eframe::egui::Context) {
     use eframe::egui::{FontData, FontFamily};
     let mut fonts = eframe::egui::FontDefinitions::default();
-    let windows = std::env::var_os("WINDIR").map(std::path::PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
-    if let Ok(bytes) = std::fs::read(windows.join("Fonts").join("segoeui.ttf")) {
+    let fonts_dir = std::env::var_os("WINDIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| r"C:\Windows".into())
+        .join("Fonts");
+    let load_first = |names: &[&str]| {
+        names.iter().find_map(|name| std::fs::read(fonts_dir.join(name)).ok())
+    };
+    if let Some(bytes) = load_first(&["segoeui.ttf", "arial.ttf"]) {
         fonts.font_data.insert("segoe".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
         fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "segoe".into());
+    }
+    if let Some(bytes) = load_first(&["consola.ttf", "cour.ttf", "lucon.ttf"]) {
+        fonts.font_data.insert("consolas".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
+        fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "consolas".into());
+    } else if fonts.font_data.contains_key("segoe") {
+        fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "segoe".into());
     }
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     // A heavier face for titles of sections and panels; the plain one where it is missing.
     let mut strong = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    if let Ok(bytes) = std::fs::read(windows.join("Fonts").join("seguisb.ttf")) {
+    if let Some(bytes) = load_first(&["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf"]) {
         fonts.font_data.insert("segoe_semibold".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
         strong.insert(0, "segoe_semibold".into());
     }

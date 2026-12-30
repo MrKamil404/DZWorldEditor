@@ -919,8 +919,17 @@ fn news_page(app: &mut App, ui: &mut egui::Ui) {
 
 /// The changes of a version as `CHANGELOG.md` has them, or of the newest one it knows.
 fn news(version: &str) -> &'static str {
-    const ALL: &str = include_str!("../../../CHANGELOG.md");
-    let mut parts = ALL.split("\n## ").skip(1);
+    const ALL_DEFLATE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/CHANGELOG.md.deflate"));
+    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        use std::io::Read;
+        let mut out = String::new();
+        flate2::read::DeflateDecoder::new(ALL_DEFLATE)
+            .read_to_string(&mut out)
+            .expect("embedded CHANGELOG.md deflate is valid");
+        out
+    });
+    let mut parts = all.split("\n## ").skip(1);
     let newest = parts.clone().next().unwrap_or_default();
     let part = parts.find(|p| p.lines().next().is_some_and(|l| l.trim() == version)).unwrap_or(newest);
     part.split_once('\n').map_or("", |p| p.1).trim()
