@@ -6,6 +6,7 @@
 //! frame the ruins instead of burying the courtyard.
 
 use super::fields::Survey;
+use super::{apply_edit, SiteEdit};
 use crate::castle::{CastleGen, CastleSize, CastleStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -46,6 +47,8 @@ pub struct Castles {
     pub keep: bool,
     pub layer: String,
     pub made: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<SiteEdit>,
 }
 
 impl Default for Castles {
@@ -61,6 +64,7 @@ impl Default for Castles {
             keep: false,
             layer: String::new(),
             made: Vec::new(),
+            edits: Vec::new(),
         }
     }
 }
@@ -69,8 +73,10 @@ impl Default for Castles {
 pub struct CastleSite {
     pub size: CastleSize,
     pub pos: P,
+    pub orig: P,
     pub heading: f32,
     pub prominence: f32,
+    pub off: bool,
 }
 
 impl CastleSite {
@@ -178,7 +184,8 @@ pub fn sites(land: &Survey, cfg: &Castles, job: &Job) -> Result<Vec<CastleSite>>
             r_left -= 1;
             CastleSize::Ruin
         };
-        out.push(CastleSite { size, pos: p, heading, prominence: prom });
+        let (pos, off) = apply_edit(&cfg.edits, p);
+        out.push(CastleSite { size, pos, orig: p, heading, prominence: prom, off });
     }
     Ok(out)
 }
@@ -199,7 +206,8 @@ pub fn put(w: &mut World, cfg: &mut Castles, found: &[CastleSite], name: impl Fn
         cfg.layer = std::iter::once("Castles".to_string()).chain((2..).map(|k| format!("Castles {k}"))).find(|n| !taken(n)).unwrap_or_default();
     }
     w.generators.retain(|g| !cfg.made.contains(&g.id));
-    let shapes: Vec<MapShape> = found
+    let active: Vec<&CastleSite> = found.iter().filter(|s| !s.off).collect();
+    let shapes: Vec<MapShape> = active
         .iter()
         .map(|s| MapShape { kind: ShapeKind::Polygon, points: s.outline(), attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None })
         .collect();
@@ -208,7 +216,7 @@ pub fn put(w: &mut World, cfg: &mut Castles, found: &[CastleSite], name: impl Fn
         None => w.shape_layers.push(ShapeLayer { name: cfg.layer.clone(), visible: true, shapes }),
     }
     let mut count = [0usize; 3];
-    cfg.made = found
+    cfg.made = active
         .iter()
         .enumerate()
         .map(|(i, s)| {

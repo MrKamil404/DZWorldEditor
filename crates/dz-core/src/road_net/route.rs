@@ -126,6 +126,8 @@ pub struct NewRoad<'a> {
     pub grade: Option<RoadGrade>,
     /// Set for the carriageways of a motorway, by [`RoadNet::lay_motorway`].
     pub motorway: Option<super::motorway::Motorway>,
+    /// Per-track customization for `Rail_Track*` families.
+    pub rail: Option<super::rail::Rail>,
 }
 
 impl RoadNet {
@@ -159,6 +161,7 @@ impl RoadNet {
                     let new = self.edges.iter_mut().find(|x| x.id == e)?;
                     new.grade = road.grade;
                     new.motorway = road.motorway.clone();
+                    new.rail = road.rail.clone();
                     new.bridge = path.on_bridge(from, k).then(|| road.bridge.clone());
                     new.tunnel = path.in_tunnel(from, k).then(|| road.tunnel.clone());
                     made = Some(e);
@@ -317,7 +320,7 @@ mod tests {
     }
 
     fn new_road() -> NewRoad<'static> {
-        NewRoad { family: "asf2", bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None }
+        NewRoad { family: "asf2", bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None, rail: None }
     }
 
     #[test]

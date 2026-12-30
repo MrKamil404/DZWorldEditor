@@ -24,8 +24,8 @@ fn a_plan_starts_with_the_terrain_only_on_flat_land() {
     let w = hills();
     let p = Planner::of(&w);
     assert_eq!(p.state(&w, Step::Terrain), State::Off);
-    assert!(p.left(&w).starts_with(&[Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Power, Step::Signs]));
-    assert!([Step::Airfields, Step::Castles, Step::Caves, Step::SeaIce, Step::Snow, Step::Ivy].iter().all(|s| p.state(&w, *s) == State::Off), "not every map wants them");
+    assert!(p.left(&w).starts_with(&[Step::Water, Step::Places, Step::Roads, Step::Railways, Step::Buildings, Step::Power, Step::Signs]));
+    assert!([Step::Airfields, Step::Castles, Step::Military, Step::Camps, Step::Caves, Step::SeaIce, Step::Snow, Step::Ivy].iter().all(|s| p.state(&w, *s) == State::Off), "not every map wants them");
 }
 
 #[test]
@@ -126,13 +126,13 @@ fn steps_grow_old_with_their_settings_and_the_steps_before_them() {
     biomes(&mut w, &|b| b.river.width = 12.0);
     assert_eq!(p.state(&w, Step::Water), State::Old);
     assert_eq!(p.left(&w), Step::ALL[1..]);
-    [Step::Signs, Step::Snow, Step::Ivy, Step::Power, Step::Caves, Step::Airfields, Step::Castles, Step::SeaIce].iter().for_each(|s| p.step_mut(*s).on = false);
+    [Step::Signs, Step::Snow, Step::Ivy, Step::Power, Step::Caves, Step::Airfields, Step::Castles, Step::Military, Step::Camps, Step::SeaIce].iter().for_each(|s| p.step_mut(*s).on = false);
     p.done(&w, Step::Water);
     assert_eq!(p.state(&w, Step::Water), State::Done);
     assert_eq!(p.state(&w, Step::Roads), State::Old);
     // A step that is off is passed over.
     p.roads.on = false;
-    assert_eq!(p.left(&w)[..4], [Step::Places, Step::Buildings, Step::Barriers, Step::Fields]);
+    assert_eq!(p.left(&w)[..5], [Step::Places, Step::Railways, Step::Buildings, Step::Barriers, Step::Fields]);
     // The generator of a step made by its own button.
     p.ran(&w, places);
     assert_eq!(p.state(&w, Step::Places), State::Done);
@@ -286,4 +286,58 @@ fn planner_finds_airfields_and_castles_on_suitable_land() {
     let Some(GeneratorKind::Biomes(b)) = w.generators.iter().find(|g| Some(g.id) == p.biomes.generator).map(|g| &g.kind) else { panic!() };
     assert!(b.keep_off.contains(&p.airfield_plan.layer));
     assert!(b.keep_off.contains(&p.castle_plan.layer));
+}
+
+#[test]
+fn long_caves_stay_inside_map_and_never_intersect() {
+    let mut w = flat();
+    let side = w.base.cols;
+    // Tall, broad N-S ridge across the 4096 m map so 400-1500 m passages have room to wind.
+    for (i, h) in w.base.data.iter_mut().enumerate() {
+        let x = (i % side) as f32 * 8.0;
+        *h = 60.0 + ((650.0 - (x - 2048.0).abs()) * 0.5).clamp(0.0, 140.0);
+    }
+    w.recompose(None);
+    let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    let d = digs::Digs {
+        caves: 3,
+        mines: 2,
+        length: [400.0, 1500.0],
+        apart: 350.0,
+        seed: 7,
+        ..Default::default()
+    };
+    let found = digs::sites(&land, &d, &Job::default()).unwrap();
+    assert!(!found.is_empty(), "expected at least one long cave or adit");
+    let size_m = w.meta.size_m();
+    let mut max_len = 0.0f32;
+    for (i, dig) in found.iter().enumerate() {
+        for pt in &dig.line {
+            assert!(
+                pt[0] >= digs::MAP_MARGIN && pt[0] <= size_m - digs::MAP_MARGIN
+                    && pt[1] >= digs::MAP_MARGIN && pt[1] <= size_m - digs::MAP_MARGIN,
+                "passage point out of bounds: {pt:?} (margin={}, size_m={size_m})",
+                digs::MAP_MARGIN
+            );
+        }
+        let len: f32 = dig.line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        max_len = max_len.max(len);
+        // No self-intersection between non-adjacent segments.
+        for a in 0..dig.line.len().saturating_sub(1) {
+            for b in (a + 3)..dig.line.len().saturating_sub(1) {
+                let dist = digs::seg_seg_dist(dig.line[a], dig.line[a + 1], dig.line[b], dig.line[b + 1]);
+                assert!(dist >= digs::TUNNEL_CLEAR - 1.0, "passage {i} self-approaches: {dist:.2} m");
+            }
+        }
+        // No intersection or close approach with other passages.
+        for (j, other) in found.iter().enumerate().skip(i + 1) {
+            for sa in dig.line.windows(2) {
+                for sb in other.line.windows(2) {
+                    let dist = digs::seg_seg_dist(sa[0], sa[1], sb[0], sb[1]);
+                    assert!(dist >= digs::TUNNEL_CLEAR - 1.0, "passages {i} and {j} too close: {dist:.2} m");
+                }
+            }
+        }
+    }
+    assert!(max_len >= 400.0, "expected passages >= 400 m, max was {max_len:.1} m");
 }

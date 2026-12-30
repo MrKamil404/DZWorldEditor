@@ -393,7 +393,7 @@ fn a_motorway_of_game_parts_has_generated_viaducts_and_slip_roads() {
 fn a_network_crosses_a_motorway_drawn_by_hand() {
     use crate::road_net::{motorway::Make, route::{NewRoad, Path}};
     let mut w = land();
-    let road = NewRoad { family: "asf1", bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None };
+    let road = NewRoad { family: "asf1", bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None, rail: None };
     w.road_net.lay_motorway(&HashMap::new(), Path::along(vec![[100.0, 2500.0], [2200.0, 2500.0], [4000.0, 2400.0], [6000.0, 2400.0]]), &road, &Make::default()).unwrap();
     w.lay_road_beds();
     let g = RoadsGen { exits: 0, ..Default::default() };
@@ -406,4 +406,35 @@ fn a_network_crosses_a_motorway_drawn_by_hand() {
     check_motorway(&w, &p);
     crate::owned::clear(&mut w, 1, &mut Vec::new());
     assert!(w.road_net.edges.len() >= own.edges.len() && w.road_net.edges.iter().all(|e| e.motorway.is_some()));
+}
+
+#[test]
+fn two_landmasses_both_get_road_networks() {
+    let mut w = World::new(WorldMeta::new("Islands", 512, 12.0), 20.0);
+    let n = w.base.cols;
+    for k in 0..w.base.data.len() {
+        let z = (k / n) as f32 * 12.0;
+        w.base.data[k] = if (1900.0..=3200.0).contains(&z) { 0.0 } else { 55.0 };
+    }
+    w.recompose(None);
+    let places = [
+        // Island stops first to ensure disconnected mainland is still built.
+        ([1500.0, 950.0], TownSize::SmallTown),
+        ([4200.0, 950.0], TownSize::SmallTown),
+        // Mainland stops across a 1300 m sea strait.
+        ([1200.0, 4600.0], TownSize::City),
+        ([3200.0, 4500.0], TownSize::SmallTown),
+        ([4900.0, 4800.0], TownSize::SmallTown),
+    ];
+    for (k, (p, size)) in places.iter().enumerate() {
+        w.generators.push(GeneratorInstance::new(10 + k as u64, format!("P{k}"), GeneratorKind::Town(Box::new(TownGen::preset(Chernarus, *size))), GenTarget::Point(*p)));
+    }
+    let g = RoadsGen { exits: 0, ..Default::default() };
+    w.generators.push(GeneratorInstance::new(1, "Road network".into(), GeneratorKind::Roads(Box::new(g.clone())), GenTarget::Map));
+    let s = Survey::of(&w, &ModelDb::new("none"), Some(1));
+    let p = plan(&s, &g, &Job::default()).unwrap();
+    assert!(p.cut_off.is_empty(), "expected no cut-off towns, got {:?}", p.cut_off);
+    let has_north = p.roads.iter().any(|r| r.line.iter().any(|pt| pt[1] < 1800.0));
+    let has_south = p.roads.iter().any(|r| r.line.iter().any(|pt| pt[1] > 3300.0));
+    assert!(has_north && has_south, "both island and mainland must get roads");
 }

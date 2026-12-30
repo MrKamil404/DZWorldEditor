@@ -72,6 +72,7 @@ pub mod real_terrain;
 pub mod repair;
 pub mod road_net;
 pub mod road_plan;
+pub mod rail_plan;
 pub mod runway;
 pub mod satgen;
 pub mod satmod;

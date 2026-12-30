@@ -62,6 +62,7 @@ pub(super) struct PanelContext {
 
 enum Act {
     Show(bool),
+    Rebuild,
     Add(Option<RoadClass>),
     GoTo(usize),
     Point(usize),
@@ -256,8 +257,15 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut RoadsGen, cx: &KindContext) {
     let Some(p) = &cx.roads else { return };
     ui.weak(t("Joins the places of the map with roads: main roads between towns, local roads to villages and tracks to hamlets."));
     if p.placed {
-        let mut show = p.show;
-        if crate::theme::check(ui, &mut show, t("Show the roads on the map")).on_hover_text(t("Draws the network over the map as it would be laid out, before anything is made.")).changed() { p.acts.borrow_mut().push(Act::Show(show)); }
+        ui.horizontal(|ui| {
+            let mut show = p.show;
+            if crate::theme::check(ui, &mut show, t("Show the roads on the map")).on_hover_text(t("Draws the network over the map as it would be laid out, before anything is made.")).changed() { p.acts.borrow_mut().push(Act::Show(show)); }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(crate::icons::with(crate::icons::ARROWS_CLOCKWISE, &t("Rebuild"))).min_size(egui::vec2(0.0, 24.0))).on_hover_text(t("Recomputes the preview layout from scratch.")).clicked() {
+                    p.acts.borrow_mut().push(Act::Rebuild);
+                }
+            });
+        });
     }
     for (n, class) in RoadClass::ALL.into_iter().enumerate() {
         let title = if p.lengths[n] > 0.0 { format!("{} ({} km)", many(class), format_args!("{:.1}", p.lengths[n])) } else { many(class) };
@@ -404,6 +412,13 @@ pub(super) fn apply(app: &mut App, id: u64, cx: &KindContext) {
     for act in p.acts.take() {
         match act {
             Act::Show(on) => app.roads.show = on,
+            Act::Rebuild => {
+                app.roads.show = true;
+                app.roads.waiting = None;
+                app.roads.laid = None;
+                app.roads.failed = None;
+                app.roads.looked = None;
+            }
             Act::Add(class) => {
                 let from = app.roads.adding.and_then(|a| a.1);
                 app.roads.adding = class.map(|c| (c, from));

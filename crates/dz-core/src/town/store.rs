@@ -160,6 +160,62 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
     let bank = |_: f32| Bank { grading: RoadGrading { shoulder: 1.2, max_bank: 14.0, ..Default::default() }, falloff: 8.0 };
     let routes = put_roads(w, town.roads, &map, layer, bank, &mut change, &mut area);
     keep.extend(change[laid..].iter().map(|c| c.0));
+    // Place railway crossing slabs where newly laid classic town streets cross existing tracks.
+    let rail_tracks: Vec<Vec<[f32; 2]>> = w
+        .road_lines()
+        .into_iter()
+        .filter(|r| dayz_road_tool::rails::is_track_family(&r.family) && r.line.len() > 1)
+        .map(|r| r.line)
+        .collect();
+    if !rail_tracks.is_empty() {
+        let block_path = r"dz\structures\rail\misc\rail_crossing_block_10.p3d";
+        let info = db.get(block_path);
+        let lx = if info.known { info.max[0] - info.min[0] } else { 10.0 };
+        let lz = if info.known { info.max[2] - info.min[2] } else { 4.0 };
+        let along_x = lx >= lz;
+        let rest = if info.known && info.contact_count > 0 { info.contact_y } else { 0.0 };
+        let new_street_lines: Vec<Vec<[f32; 2]>> = w
+            .routes
+            .iter()
+            .filter(|r| routes.contains(&r.id) && !dayz_road_tool::rails::is_track_family(&r.family))
+            .map(|r| r.centerline.clone())
+            .collect();
+        let mut crossing_objs = Vec::new();
+        let mut seen: Vec<[f32; 2]> = Vec::new();
+        for tr in &rail_tracks {
+            for s_along in crate::gen::line_crossings(tr, &new_street_lines) {
+                let hit = crate::gen::point_along(tr, s_along);
+                if seen.iter().any(|p| (p[0] - hit[0]).hypot(p[1] - hit[1]) < 14.0) {
+                    continue;
+                }
+                seen.push(hit);
+                let a = crate::gen::point_along(tr, (s_along - 2.0).max(0.0));
+                let b = crate::gen::point_along(tr, s_along + 2.0);
+                let len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-4);
+                let dir = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+                let yaw = (-dir[1]).atan2(dir[0]).to_degrees() + if along_x { 0.0 } else { 90.0 };
+                let mut o = crate::objects::Obj {
+                    x: hit[0],
+                    z: hit[1],
+                    elevation: -rest + 0.05,
+                    yaw: yaw.rem_euclid(360.0),
+                    pitch: 0.0,
+                    roll: 0.0,
+                    scale: 1.0,
+                    model: w.objects.intern(block_path),
+                    flags: 0,
+                };
+                o.set_layer(layer);
+                crossing_objs.push(o);
+            }
+        }
+        let n_cross = crossing_objs.len();
+        for (i, o) in w.objects.insert_many(crossing_objs, n_cross) {
+            ids.push(i);
+            keep.insert(i);
+            change.push((i, None, Some(o)));
+        }
+    }
     let net_roads: Vec<u64> = town.spans.iter().filter_map(|s| {
         let (a, b) = (w.road_net.add_node(s.from), w.road_net.add_node(s.to));
         let edge = w.road_net.connect(a, b, &s.family)?;

@@ -5,6 +5,7 @@
 //! fields and caves steer clear of the runway and approach corridors.
 
 use super::fields::Survey;
+use super::{apply_edit, SiteEdit};
 use crate::airfield::{AirfieldGen, AirfieldKind, AirfieldSize, AirfieldStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -41,6 +42,8 @@ pub struct Airfields {
     pub keep: bool,
     pub layer: String,
     pub made: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<SiteEdit>,
 }
 
 impl Default for Airfields {
@@ -55,6 +58,7 @@ impl Default for Airfields {
             keep: false,
             layer: String::new(),
             made: Vec::new(),
+            edits: Vec::new(),
         }
     }
 }
@@ -64,12 +68,14 @@ pub struct AirfieldSite {
     pub kind: AirfieldKind,
     pub size: AirfieldSize,
     pub pos: P,
+    pub orig: P,
     pub heading: f32,
     pub length: f32,
     pub width: f32,
     pub seed: u64,
     /// `+1.0` = apron on right side of heading, `-1.0` = mirrored to left side.
     pub side: f32,
+    pub off: bool,
 }
 
 impl AirfieldSite {
@@ -222,7 +228,7 @@ pub fn sites(land: &Survey, cfg: &Airfields, job: &Job) -> Result<Vec<AirfieldSi
         let preset = AirfieldGen::preset(AirfieldKind::Military, cfg.style, size);
         let site_seed = cfg.seed.wrapping_mul(31).wrapping_add(out.len() as u64 + 1);
         let side = AirfieldGen { seed: site_seed, ..preset.clone() }.apron_side_sign();
-        let site = AirfieldSite { kind: AirfieldKind::Military, size, pos: *p, heading: *heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side };
+        let site = AirfieldSite { kind: AirfieldKind::Military, size, pos: *p, orig: *p, heading: *heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side, off: false };
         if !fits_map(land, &site, size_m, margin, free) {
             continue;
         }
@@ -248,7 +254,7 @@ pub fn sites(land: &Survey, cfg: &Airfields, job: &Job) -> Result<Vec<AirfieldSi
         let preset = AirfieldGen::preset(AirfieldKind::Civilian, cfg.style, size);
         let site_seed = cfg.seed.wrapping_mul(31).wrapping_add(out.len() as u64 + 1);
         let side = AirfieldGen { seed: site_seed, ..preset.clone() }.apron_side_sign();
-        let site = AirfieldSite { kind: AirfieldKind::Civilian, size, pos: *p, heading: *heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side };
+        let site = AirfieldSite { kind: AirfieldKind::Civilian, size, pos: *p, orig: *p, heading: *heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side, off: false };
         if !fits_map(land, &site, size_m, margin, free) {
             continue;
         }
@@ -256,6 +262,11 @@ pub fn sites(land: &Survey, cfg: &Airfields, job: &Job) -> Result<Vec<AirfieldSi
         civ_left -= 1;
     }
 
+    for site in &mut out {
+        let (pos, off) = apply_edit(&cfg.edits, site.orig);
+        site.pos = pos;
+        site.off = off;
+    }
     Ok(out)
 }
 
@@ -277,7 +288,8 @@ pub fn put(w: &mut World, cfg: &mut Airfields, found: &[AirfieldSite], name: imp
         cfg.layer = std::iter::once("Airfields".to_string()).chain((2..).map(|k| format!("Airfields {k}"))).find(|n| !taken(n)).unwrap_or_default();
     }
     w.generators.retain(|g| !cfg.made.contains(&g.id));
-    let shapes: Vec<MapShape> = found
+    let active: Vec<&AirfieldSite> = found.iter().filter(|s| !s.off).collect();
+    let shapes: Vec<MapShape> = active
         .iter()
         .map(|s| MapShape { kind: ShapeKind::Polygon, points: s.outline(95.0, 28.0), attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None })
         .collect();
@@ -286,7 +298,7 @@ pub fn put(w: &mut World, cfg: &mut Airfields, found: &[AirfieldSite], name: imp
         None => w.shape_layers.push(ShapeLayer { name: cfg.layer.clone(), visible: true, shapes }),
     }
     let mut count = [0usize; 2];
-    cfg.made = found
+    cfg.made = active
         .iter()
         .map(|s| {
             let slot = usize::from(s.kind == AirfieldKind::Military);

@@ -160,7 +160,7 @@ impl crate::world::World {
         }
         if let Some(family) = slips {
             let grade = road.grade.or(Some(super::bed::RoadGrade { width: 12.0, ..Default::default() }));
-            let slip = NewRoad { family, bridge: road.bridge.clone(), tunnel: road.tunnel.clone(), grade, motorway: None };
+            let slip = NewRoad { family, bridge: road.bridge.clone(), tunnel: road.tunnel.clone(), grade, motorway: None, rail: None };
             for o in &mut over {
                 self.road_net.interchange(styles, &under, o, &slip);
             }
@@ -429,7 +429,7 @@ mod tests {
     use super::*;
 
     fn road(family: &str) -> NewRoad<'_> {
-        NewRoad { family, bridge: Default::default(), tunnel: Default::default(), grade: Some(super::super::bed::RoadGrade { width: 12.0, ..Default::default() }), motorway: None }
+        NewRoad { family, bridge: Default::default(), tunnel: Default::default(), grade: Some(super::super::bed::RoadGrade { width: 12.0, ..Default::default() }), motorway: None, rail: None }
     }
 
     /// A motorway from west to east, and a road that crosses it, a little askew.

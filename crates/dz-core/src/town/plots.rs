@@ -47,6 +47,22 @@ impl Site {
                 solids.push(Footprint::of(o, info));
             }
         });
+        // Keep buildings, sheds and fences clear of existing railway tracks.
+        for r in w.road_lines().into_iter().filter(|r| dayz_road_tool::rails::is_track_family(&r.family)) {
+            let half = crate::road_net::rail::RailSpec::of(&r.family).ballast_bot_half as f32 + 2.5;
+            for seg in r.line.windows(2) {
+                let (a, b) = (seg[0], seg[1]);
+                let dx = b[0] - a[0];
+                let dz = b[1] - a[1];
+                let len = dx.hypot(dz);
+                if len < 0.2 {
+                    continue;
+                }
+                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                let yaw = dx.atan2(dz);
+                solids.push(Footprint::new(mid, yaw, [half, len * 0.5 + 1.0]));
+            }
+        }
         Self { size: w.meta.size_m(), sea: w.meta.sea_level, water: super::water::Water::read(w, db, c, r + 40.0), fixed: solids.items.len(), solids, keep: super::KeptSurfaces::of(w, g) }
     }
 

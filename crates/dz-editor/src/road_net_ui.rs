@@ -913,7 +913,7 @@ fn new_grade(app: &App) -> Option<RoadGrade> {
 
 fn lay(app: &mut App, path: road_net::route::Path) {
     let (fam, grade) = (family(app), new_grade(app));
-    let road = road_net::route::NewRoad { family: &fam, bridge: road_net::bridge::Bridge::new(&app.net.new_bridge), tunnel: Default::default(), grade, motorway: None };
+    let road = road_net::route::NewRoad { family: &fam, bridge: road_net::bridge::Bridge::new(&app.net.new_bridge), tunnel: Default::default(), grade, motorway: None, rail: None };
     let make = app.line.motorway.then(|| app.line.motorway_make.clone());
     let Some(doc) = &mut app.doc else { return };
     let before = doc.world.road_net.clone();
@@ -1247,7 +1247,7 @@ pub fn draw(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world
         let mut preview = RoadNet::default();
         let styles: HashMap<String, RoadStyle> = [(fam.clone(), tool.styles.get(&fam).cloned().unwrap_or_else(|| RoadStyle::builtin(&fam)))].into();
         if app.line.motorway {
-            let road = road_net::route::NewRoad { family: &fam, bridge: Default::default(), tunnel: Default::default(), grade: None, motorway: None };
+            let road = road_net::route::NewRoad { family: &fam, bridge: Default::default(), tunnel: Default::default(), grade: None, motorway: None, rail: None };
             preview.lay_motorway(&styles, road_net::route::Path::along(pts), &road, &app.line.motorway_make);
         } else {
             let ids: Vec<u64> = pts.iter().map(|p| preview.add_node(*p)).collect();

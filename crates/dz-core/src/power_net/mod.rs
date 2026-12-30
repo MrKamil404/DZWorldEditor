@@ -130,6 +130,9 @@ pub struct PowerNetGen {
     /// The strips under the lines and the ground of the stations, as they were last made.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub corridors: Vec<Vec<P>>,
+    /// Lines switched off by clicking them on the map (identified by their midpoint).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_lines: Vec<P>,
 }
 
 impl Default for PowerNetGen {
@@ -137,9 +140,54 @@ impl Default for PowerNetGen {
         Self {
             style: PowerStyle::Chernarus, least: TownSize::SmallTown, from_edge: true,
             fence: r"dz\structures\walls\wall_fen1_5.p3d".into(), gate: r"dz\structures\walls\wall_gate_feng_big.p3d".into(),
-            house_gap: 14.0, road_gap: 5.0, max_slope: 32.0, torn: 0.02, clear: 9.0, seed: 1, corridors: Vec::new(),
+            house_gap: 14.0, road_gap: 5.0, max_slope: 32.0, torn: 0.02, clear: 9.0, seed: 1, corridors: Vec::new(), off_lines: Vec::new(),
         }
     }
+}
+
+/// Fast MST preview of planned high-voltage lines between qualifying settlements (and map edge).
+/// Returns `(polyline, is_off)` pairs and station centres.
+pub fn preview(places_all: &[Standing], size_m: f32, g: &PowerNetGen) -> (Vec<(Vec<P>, bool)>, Vec<P>) {
+    let mut places: Vec<Standing> = places_all.iter().filter(|p| rank(p.size) >= rank(g.least)).cloned().collect();
+    if places.is_empty() {
+        let most = places_all.iter().map(|p| rank(p.size)).max().unwrap_or(0);
+        places = places_all.iter().filter(|p| rank(p.size) == most && most > 0).cloned().collect();
+    }
+    if places.is_empty() || (places.len() < 2 && !g.from_edge) {
+        return (Vec::new(), Vec::new());
+    }
+    places.sort_by(|a, b| rank(b.size).cmp(&rank(a.size)).then(a.pos[0].total_cmp(&b.pos[0])));
+    let biggest = places.iter().filter(|p| p.size == places[0].size).count();
+    let root = (g.seed.saturating_sub(1) % biggest.max(1) as u64) as usize;
+    places.swap(0, root);
+    let mut joined = vec![false; places.len()];
+    joined[0] = true;
+    let is_off = |mid: P| g.off_lines.iter().any(|o| apart(*o, mid) < 180.0);
+    let mut lines: Vec<(Vec<P>, bool)> = Vec::new();
+    let stations: Vec<P> = places.iter().map(|p| p.pos).collect();
+    while let Some((f, t)) = (0..places.len())
+        .filter(|t| !joined[*t])
+        .flat_map(|t| (0..places.len()).filter(|f| joined[*f]).map(move |f| (f, t)))
+        .min_by(|a, b| apart(places[a.0].pos, places[a.1].pos).total_cmp(&apart(places[b.0].pos, places[b.1].pos)))
+    {
+        let (a, b) = (places[f].pos, places[t].pos);
+        let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+        lines.push((vec![a, b], is_off(mid)));
+        joined[t] = true;
+    }
+    if g.from_edge {
+        let to_edge = |p: P| p[0].min(p[1]).min(size_m - p[0]).min(size_m - p[1]);
+        if let Some(k) = (0..places.len()).filter(|k| joined[*k]).min_by(|a, b| to_edge(places[*a].pos).total_cmp(&to_edge(places[*b].pos))) {
+            let p = places[k].pos;
+            let d = [p[0], p[1], size_m - p[0], size_m - p[1]];
+            let side = (0..4).min_by(|a, b| d[*a].total_cmp(&d[*b])).unwrap_or(0);
+            let mut e = p;
+            e[side % 2] = if side < 2 { 10.0 } else { (size_m - 10.0).max(10.0) };
+            let mid = [(p[0] + e[0]) * 0.5, (p[1] + e[1]) * 0.5];
+            lines.push((vec![p, e], is_off(mid)));
+        }
+    }
+    (lines, stations)
 }
 
 /// How big a place is, from 0.
@@ -552,6 +600,11 @@ pub fn build(land: &mut Survey, db: &ModelDb, assets: &AssetIndex, g: &PowerNetG
         let next = (0..places.len()).filter(|t| !joined[*t] && !tried[*t]).flat_map(|t| (0..places.len()).filter(|f| joined[*f]).map(move |f| (f, t)))
             .min_by(|a, b| apart(places[a.0].pos, places[a.1].pos).total_cmp(&apart(places[b.0].pos, places[b.1].pos)));
         let Some((f, t)) = next else { break };
+        let mid = [(places[f].pos[0] + places[t].pos[0]) * 0.5, (places[f].pos[1] + places[t].pos[1]) * 0.5];
+        if g.off_lines.iter().any(|o| apart(*o, mid) < 180.0) {
+            joined[t] = true;
+            continue;
+        }
         match lay(&mut finder, &mut sites, f, Some(t)) {
             Some(way) => {
                 ways.push(way);

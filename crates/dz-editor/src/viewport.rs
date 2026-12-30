@@ -3025,6 +3025,14 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     if crate::library_ui::road_plan_ui::map_input(app, ctx, resp, v, hit, mouse) {
         return;
     }
+    // The railways of a railway network, left out and added.
+    if crate::library_ui::rail_plan_ui::map_input(app, ctx, resp, v, hit, mouse) {
+        return;
+    }
+    // Planner previews: drag to move sites, click to switch sites or power lines off.
+    if crate::library_ui::planner_ui::map_input(app, ctx, resp, v, hit, mouse) {
+        return;
+    }
     // Generators and presets dropped from their libraries.
     if let Some(p) = crate::theme::take::<crate::library_ui::LibDrag>(&resp) {
         if let Some(h) = hit {
@@ -4828,6 +4836,8 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
     crate::library_ui::places_ui::draw(app, &painter, v);
     crate::library_ui::road_plan_ui::draw(app, &painter, v);
+    crate::library_ui::rail_plan_ui::draw(app, &painter, v);
+    crate::library_ui::planner_ui::draw(app, &painter, v);
     // How far the selected village, town, summer camp, military base, airfield or castle reaches.
     for (line, strong) in crate::library_ui::town_ui::outlines(app)
         .into_iter()
@@ -9202,6 +9212,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "planner" => crate::library_ui::planner_ui::script(app, &arg),
         "places" => crate::library_ui::places_ui::script(app, &arg),
         "roads" => crate::library_ui::road_plan_ui::script(app, &arg),
+        "rails" => crate::library_ui::rail_plan_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {
