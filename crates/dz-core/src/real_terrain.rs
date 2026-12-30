@@ -1558,6 +1558,10 @@ pub struct RealMap {
     /// The OpenStreetMap roads are built as roads of these types (the editor builds them once
     /// the map is open, see [`osm_road_lines`]).
     pub roads: Option<OsmRoads>,
+    /// Starting terrain surface layers from a vanilla map.
+    pub layers_preset: crate::world::VanillaMap,
+    /// Base world class (CfgWorlds) inherited by the map config.
+    pub config_preset: crate::world::VanillaMap,
 }
 
 impl RealMap {
@@ -1578,7 +1582,7 @@ pub fn build_world(m: &RealMap, f: &Fetcher, db: &crate::model_info::ModelDb, jo
     meta.latitude = m.lat as f32;
     meta.longitude = m.lon as f32;
     meta.geo = Some(area.clone());
-    let mut w = World::new(meta, 0.0);
+    let mut w = World::new_with_presets(meta, 0.0, m.layers_preset, m.config_preset);
     // Shares of the progress bar: picture, heights, shapes.
     let parts = [m.satellite.is_some() as u8 as f32 * 6.0, m.heights as u8 as f32 * 2.0, m.osm.is_some_and(|o| o.any()) as u8 as f32];
     let sum = parts.iter().sum::<f32>().max(1.0);

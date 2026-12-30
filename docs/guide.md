@@ -288,6 +288,7 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
 ### File
 
 * **New project**, **Open project**, **Recent projects**, **Save**, **Save as** and **Close project**.
+  When creating a new project, choose the starting **Surface layers** and **Map config** (`CfgWorlds` base world) from **Enoch (Livonia)**, **ChernarusPlus**, **Sakhal**, or **Nasdara (Takistan)**.
   The editor asks before changes that are not saved are lost.
 * **New project from a real place**: a map of a real square of the Earth, with its satellite
   picture, heights, OpenStreetMap shapes, a surface mask, buildings, roads and generators. See

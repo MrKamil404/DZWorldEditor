@@ -27,6 +27,8 @@ fn main() -> anyhow::Result<()> {
         generators: Some(Default::default()),
         buildings: true,
         roads: None,
+        layers_preset: Default::default(),
+        config_preset: Default::default(),
     };
     let f = Fetcher::new(std::env::var_os("DZWE_TILE_CACHE").map(PathBuf::from))?;
     let job = Job::default();

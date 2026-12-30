@@ -147,6 +147,8 @@ impl RealPlace {
             generators: (self.shapes && self.generators_on).then(|| self.generators.clone()),
             buildings: self.shapes && self.buildings,
             roads: (self.shapes && self.roads_on && self.roads.families.iter().any(|f| f.is_some())).then(|| self.roads.clone()),
+            layers_preset: p.layers_preset,
+            config_preset: p.config_preset,
         }
     }
 
@@ -293,6 +295,7 @@ pub fn ui(ui: &mut egui::Ui, p: &mut NewProject, families: &[String]) {
     let (n, cell) = SIZE_PRESETS[p.preset];
     let size_m = n as f64 * cell as f64;
     let ctx = ui.ctx().clone();
+    let layers_preset = p.layers_preset;
     let place = &mut p.place;
     let mut dragging = false;
     ui.horizontal_top(|ui| {
@@ -394,7 +397,7 @@ pub fn ui(ui: &mut egui::Ui, p: &mut NewProject, families: &[String]) {
                     });
                 });
             });
-            crate::theme::subsection(ui, &t("Surface mask"), true, |ui| mask_ui(ui, place, size_m));
+            crate::theme::subsection(ui, &t("Surface mask"), true, |ui| mask_ui(ui, place, layers_preset, size_m));
             crate::theme::subsection(ui, &t("Buildings and roads"), true, |ui| built_ui(ui, place, families));
             crate::theme::subsection(ui, &t("Generators"), true, |ui| generators_ui(ui, place));
             ui.separator();
@@ -494,8 +497,8 @@ fn generators_ui(ui: &mut egui::Ui, place: &mut RealPlace) {
 
 /// How the surface mask of the new map is made: read from the satellite picture as in the
 /// Satellite tool, with a preview on the picture of the place, and painted from the shapes.
-fn mask_ui(ui: &mut egui::Ui, place: &mut RealPlace, size_m: f64) {
-    let layers = dz_core::world::default_layers();
+fn mask_ui(ui: &mut egui::Ui, place: &mut RealPlace, layers_preset: dz_core::world::VanillaMap, size_m: f64) {
+    let layers = layers_preset.layers();
     ui.add_enabled_ui(place.satellite, |ui| {
         ui.checkbox(&mut place.mask, t("From the satellite picture"));
     });
