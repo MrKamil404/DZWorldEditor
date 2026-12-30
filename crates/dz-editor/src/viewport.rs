@@ -1230,6 +1230,31 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     if m1.is_none() {
                         requests.push((m0, LOD_BILLBOARD.min(last)));
                     }
+                    // Proxy-only models (such as `Mil_Tent_Big1_5.p3d`, whose visual LOD consists
+                    // solely of proxy triangles) have no direct mesh of their own: render their
+                    // proxies directly instead of falling back to an orange placeholder box.
+                    if let Some(list) = app.proxies.get(&world.objects.models[m0 as usize].path, &app.db, &app.ctx) {
+                        if !list.is_empty() {
+                            for p in list.iter() {
+                                let (axes, pat) = crate::proxies::place(&placed_m, at, p);
+                                let id = PROXY_BASE + p.model;
+                                let pwant = if d < 40.0 { 0 } else if d < 90.0 { 1 } else { 2 }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
+                                match renderer.best_lod(id, pwant).filter(|_| triangles_left > 0) {
+                                    Some((plod, pn)) => {
+                                        triangles_left -= pn as i64;
+                                        write_instance(instances.entry((id, plod)).or_default(), &axes, pat, tint);
+                                        if d < shadow_range && app.show_shadows && shadow_triangles > 0 {
+                                            shadow_triangles -= pn as i64;
+                                            write_instance(shadow.entry((id, plod)).or_default(), &axes, pat, tint);
+                                        }
+                                        if plod != pwant { proxy_requests.push((p.model, pwant)); }
+                                    }
+                                    None => proxy_requests.push((p.model, pwant)),
+                                }
+                            }
+                            continue;
+                        }
+                    }
                     if d < shadow_range && app.show_shadows {
                         if let Some((lod, n)) = renderer.best_lod(m0, want).filter(|_| shadow_triangles > 0) {
                             shadow_triangles -= n as i64;

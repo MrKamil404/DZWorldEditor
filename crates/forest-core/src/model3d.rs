@@ -896,14 +896,37 @@ fn build_mlod_mesh_filtered(
 
     let mut mesh = ModelMesh::default();
     let mut tex_cache: HashMap<String, Option<usize>> = HashMap::new();
+    let mut shading_cache: HashMap<String, Option<usize>> = HashMap::new();
     let mut order: Vec<(String, String)> = Vec::new();
     let mut groups: HashMap<(String, String), Vec<u32>> = HashMap::new();
 
+    // Read secondary UV channel (stage 1) from `#UVSet#` tags if present (needed by Multi/Super materials).
+    let uv2_per_corner: Option<Vec<[f32; 2]>> = lod.tags.iter().find_map(|(name, data)| {
+        if name != "#UVSet#" || data.len() < 4 {
+            return None;
+        }
+        let stage = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+        if stage != 1 {
+            return None;
+        }
+        let mut out = Vec::with_capacity((data.len() - 4) / 8);
+        for c in data[4..].chunks_exact(8) {
+            out.push([
+                f32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+                f32::from_le_bytes([c[4], c[5], c[6], c[7]]),
+            ]);
+        }
+        Some(out)
+    });
+
+    let mut corner_cursor = 0usize;
     for (fi, face) in lod.faces.iter().enumerate() {
+        let corners = face.corners();
+        let face_uv2_start = corner_cursor;
+        corner_cursor += corners.len();
         if proxy_faces[fi] || face_keep.is_some_and(|f| !f(fi)) {
             continue;
         }
-        let corners = face.corners();
         if corners.len() < 3 {
             continue;
         }
@@ -912,7 +935,7 @@ fn build_mlod_mesh_filtered(
         let p2 = lod.points[corners[2].point as usize].0;
         let face_n = normalize(cross(sub(p1, p0), sub(p2, p0)));
         let base = mesh.vertices.len() as u32;
-        for c in corners {
+        for (ci, c) in corners.iter().enumerate() {
             let pos = lod.points[c.point as usize].0;
             let raw_n = lod.normals.get(c.normal as usize).copied().unwrap_or(face_n);
             // MLOD stores inward-pointing normals on some models; align with face winding.
@@ -925,7 +948,11 @@ fn build_mlod_mesh_filtered(
             } else {
                 face_n
             };
-            mesh.vertices.push(Vertex { pos, normal: n, uv: c.uv, uv2: c.uv });
+            let uv2 = uv2_per_corner
+                .as_ref()
+                .and_then(|v| v.get(face_uv2_start + ci).copied())
+                .unwrap_or(c.uv);
+            mesh.vertices.push(Vertex { pos, normal: n, uv: c.uv, uv2 });
         }
         let key = (face.texture.to_ascii_lowercase(), face.material.to_ascii_lowercase());
         let group = groups.entry(key.clone()).or_insert_with(|| {
@@ -941,8 +968,8 @@ fn build_mlod_mesh_filtered(
         return Err("The MLOD LOD has no triangles".into());
     }
 
-    for (tex_name, _mat_name) in order {
-        let group = &groups[&(tex_name.clone(), _mat_name)];
+    for (tex_name, mat_name) in order {
+        let group = &groups[&(tex_name.clone(), mat_name.clone())];
         let texture = if let Some(&slot) = tex_cache.get(&tex_name) {
             slot
         } else {
@@ -964,11 +991,21 @@ fn build_mlod_mesh_filtered(
             tex_cache.insert(tex_name, slot);
             slot
         };
+        let shading = if let Some(&slot) = shading_cache.get(&mat_name) {
+            slot
+        } else {
+            let slot = (!mat_name.is_empty())
+                .then(|| crate::rvmat::load(root, &mat_name))
+                .flatten()
+                .and_then(|mat| material_shading(&mat, root, &mut mesh, max_texture, gpu_texture));
+            shading_cache.insert(mat_name, slot);
+            slot
+        };
         mesh.batches.push(Batch {
             first_index: mesh.indices.len() as u32,
             index_count: group.len() as u32,
             texture,
-            shading: None,
+            shading,
         });
         mesh.indices.extend_from_slice(group);
     }

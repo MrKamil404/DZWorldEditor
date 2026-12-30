@@ -10,8 +10,8 @@
 //!   - `FPS ` (u32 LE, typically 30 or 60),
 //!   - `HEAD` (one 34-byte + name record per animated bone with scalar min/range quantisation
 //!     for position, quaternion rotation, and optional scale, plus key counts),
-//!   - `DATA` (per bone: `pos_frames[u16]`, `pos_vals[[u16; 3]]`, `rot_frames[u16]`,
-//!     `rot_vals[[u16; 4]]`, and optional `scale_frames[u16]`, `scale_vals[[u16; 3]]`),
+//!   - `DATA` (per bone: `pos_frames[u16]`, `pos_vals[[u16; 3]]`, optional `scale_frames[u16]`,
+//!     `scale_vals[[u16; 3]]`, then `rot_frames[u16]`, `rot_vals[[u16; 4]]`),
 //!   - optional `EVNT` chunk.
 
 use anyhow::{Context, Result, ensure};
@@ -455,6 +455,10 @@ impl AnimClip {
             }
             dp += h.pos_keys * 6;
 
+            // Optional scale track (`scale_frames[u16]` + `scale_vals[[u16; 3]]`) sits between
+            // position and rotation in `ANIMSET6` `DATA`.
+            dp += h.scale_keys * 8;
+
             let mut rot_frames = Vec::with_capacity(h.rot_keys);
             for k in 0..h.rot_keys {
                 rot_frames.push(le16(data, dp + k * 2));
@@ -473,9 +477,6 @@ impl AnimClip {
                 ]));
             }
             dp += h.rot_keys * 8;
-
-            // Skip optional scale track (u16 frames + 3*u16 values).
-            dp += h.scale_keys * 8;
 
             if h.name.eq_ignore_ascii_case("EntityPosition") && pos_values.len() >= 2 {
                 let first = pos_values[0];
@@ -559,8 +560,12 @@ impl AnimClip {
         for (ti, track) in self.tracks.iter().enumerate() {
             let Some(bi) = self.bone_map.get(ti).copied().flatten() else { continue };
             if let Some(slot) = out_pose.get_mut(bi) {
-                slot.pos = track.sample_pos(frame);
-                slot.rot = track.sample_rot(frame);
+                if !track.pos_values.is_empty() {
+                    slot.pos = track.sample_pos(frame);
+                }
+                if !track.rot_values.is_empty() {
+                    slot.rot = track.sample_rot(frame);
+                }
             }
         }
     }
@@ -794,6 +799,70 @@ mod tests {
             // Verify different vertices bind to distinct bones (not all fallback Pelvis)
             let distinct: std::collections::HashSet<u16> = sw.iter().map(|w| w.bones[0]).collect();
             assert!(distinct.len() >= 10, "expected >=10 distinct bones on jacket, got {}", distinct.len());
+        }
+    }
+
+    #[test]
+    fn verify_jump_fall_land_climb_leg_bone_lengths() {
+        let Ok(xob_bytes) = std::fs::read("P:/DZ/characters/bodies/player_testing.xob") else { return };
+        let skel = Skeleton::from_xob(&xob_bytes).unwrap();
+        let leg_pairs = [
+            ("Pelvis", "LeftUpLeg"),
+            ("LeftUpLeg", "LeftLeg"),
+            ("LeftLeg", "LeftFoot"),
+            ("Pelvis", "RightUpLeg"),
+            ("RightUpLeg", "RightLeg"),
+            ("RightLeg", "RightFoot"),
+        ];
+        let bind_dists: Vec<f32> = leg_pairs
+            .iter()
+            .map(|(a, b)| {
+                let pa = skel.bones[skel.bone_index(a).unwrap()].world_bind.pos;
+                let pb = skel.bones[skel.bone_index(b).unwrap()].world_bind.pos;
+                ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt()
+            })
+            .collect();
+
+        let files = [
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_jumpF_R_50_in.anm",
+            "DZ/anims/anm/player/moves/unarmed/falling/p_fall.anm",
+            "DZ/anims/anm/player/moves/unarmed/falling/p_land_light.anm",
+            "DZ/anims/anm/player/moves/unarmed/falling/p_land_heavy.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_110.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_150.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_190.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_jump_110_over_in.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_jump_110_over_out.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_150_over_in.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_150_over_out.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_190_over_in.anm",
+            "DZ/anims/anm/player/moves/unarmed/jump/p_erc_run_climb_190_over_out.anm",
+        ];
+        for rel in files {
+            let p = format!("P:/{rel}");
+            let Ok(bytes) = std::fs::read(&p) else { continue };
+            let mut clip = AnimClip::from_anm(&bytes).unwrap();
+            clip.bind(&skel);
+            let mut pose = skel.bind_pose();
+            let dur = clip.duration();
+            let mut max_err = 0.0f32;
+            let mut worst = String::new();
+            for step in 0..=8 {
+                let t = dur * (step as f32 / 8.0);
+                clip.sample_into(&skel, t, false, &mut pose);
+                let w = skel.compute_world(&pose);
+                for (idx, &(a, b)) in leg_pairs.iter().enumerate() {
+                    let pa = w[skel.bone_index(a).unwrap()].pos;
+                    let pb = w[skel.bone_index(b).unwrap()].pos;
+                    let d = ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2)).sqrt();
+                    let err = (d - bind_dists[idx]).abs();
+                    if err > max_err {
+                        max_err = err;
+                        worst = format!("{a}->{b} d={d:.3} (bind {:.3})", bind_dists[idx]);
+                    }
+                }
+            }
+            assert!(max_err < 0.02, "{rel} distorted leg bone lengths: {worst}");
         }
     }
 }
