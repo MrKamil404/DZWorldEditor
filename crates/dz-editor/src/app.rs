@@ -4046,6 +4046,38 @@ impl App {
         self.change_selection(t("Reset scale"), |o, _| dz_core::objects::Obj { scale: 1.0, ..*o });
     }
 
+    /// Sets pitch and roll to 0 and scale to 1 on the selected objects (keeps heading).
+    pub fn reset_selection_tilt_and_scale(&mut self) {
+        self.change_selection(t("Reset tilt and scale"), |o, _| dz_core::objects::Obj { pitch: 0.0, roll: 0.0, scale: 1.0, ..*o });
+    }
+
+    /// Selects every visible, editable object on the map using the same model as `model`.
+    pub fn select_same_model(&mut self, model: &str) {
+        let want = dz_core::objects::ObjectStore::normalize_path(model);
+        let Some(doc) = &self.doc else { return };
+        let w = &doc.world;
+        let ids: Vec<u32> = w
+            .objects
+            .iter()
+            .filter(|(id, o)| {
+                !self.hidden_objects.contains(id)
+                    && w.layer_interactive(o.layer())
+                    && dz_core::objects::ObjectStore::normalize_path(w.objects.model_path(o)) == want
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let n = ids.len();
+        self.leave_browser();
+        self.selection.clear();
+        self.selection.extend(ids);
+        self.selected_generator = None;
+        self.selected_modifiers.clear();
+        self.whole = None;
+        self.selection_rev += 1;
+        self.mode = Mode::Select;
+        self.status = tf("Selected {0} objects", &[&n.to_string()]);
+    }
+
     /// Turns the selected objects the way `source` faces. With "Stick to the ground" they take
     /// its heading only and tilt with the ground under them.
     pub fn copy_direction_from(&mut self, source: u32) {
