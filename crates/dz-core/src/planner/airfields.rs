@@ -1,0 +1,303 @@
+//! Places for airfields found by the planner: flat strips clear of water, settlements and roads.
+//!
+//! Each chosen site becomes an independent [`GeneratorKind::Airfield`] generator with a
+//! [`GenTarget::Point`] target and a protective keep-out polygon on its shape layer so forests,
+//! fields and caves steer clear of the runway and approach corridors.
+
+use super::fields::Survey;
+use crate::airfield::{AirfieldGen, AirfieldKind, AirfieldSize, AirfieldStyle};
+use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
+use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
+use crate::world::World;
+use crate::Job;
+use anyhow::Result;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+type P = [f32; 2];
+
+fn default_one() -> u32 { 1 }
+fn default_apart() -> f32 { 2500.0 }
+fn default_slope() -> f32 { 4.5 }
+fn default_seed() -> u64 { 1 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Airfields {
+    #[serde(default = "default_one")]
+    pub military: u32,
+    #[serde(default = "default_one")]
+    pub civilian: u32,
+    pub style: AirfieldStyle,
+    #[serde(default = "default_apart")]
+    pub apart: f32,
+    #[serde(default = "default_slope")]
+    pub max_slope: f32,
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    /// Existing airfields stay where they are after manual moves or edits.
+    pub keep: bool,
+    pub layer: String,
+    pub made: Vec<u64>,
+}
+
+impl Default for Airfields {
+    fn default() -> Self {
+        Self {
+            military: 1,
+            civilian: 1,
+            style: AirfieldStyle::Chernarus,
+            apart: 2500.0,
+            max_slope: 4.5,
+            seed: 1,
+            keep: false,
+            layer: String::new(),
+            made: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AirfieldSite {
+    pub kind: AirfieldKind,
+    pub size: AirfieldSize,
+    pub pos: P,
+    pub heading: f32,
+    pub length: f32,
+    pub width: f32,
+    pub seed: u64,
+    /// `+1.0` = apron on right side of heading, `-1.0` = mirrored to left side.
+    pub side: f32,
+}
+
+impl AirfieldSite {
+    pub fn outline(&self, extra_end: f32, extra_side: f32) -> Vec<P> {
+        let margin = extra_end.max(extra_side);
+        let preset = AirfieldGen {
+            kind: self.kind,
+            size: self.size,
+            runway_length: self.length,
+            runway_width: self.width,
+            seed: self.seed,
+            ..AirfieldGen::preset(self.kind, AirfieldStyle::Chernarus, self.size)
+        };
+        let frame = crate::runway::RunwayFrame::new(self.pos, self.heading, self.side);
+        preset.perimeter_polygon(&frame, margin)
+    }
+}
+
+fn fits_map(land: &Survey, site: &AirfieldSite, size_m: f32, margin: f32, free: impl Fn(P) -> bool) -> bool {
+    let poly = site.outline(95.0, 28.0);
+    if !poly.iter().all(|&c| {
+        c[0] >= margin
+            && c[1] >= margin
+            && c[0] <= size_m - margin
+            && c[1] <= size_m - margin
+            && land.height.sample(c[0], c[1]) >= land.sea + 1.0
+    }) {
+        return false;
+    }
+    // Check a full 2D grid inside the non-rectangular airfield polygon so no road crosses the apron or terminal.
+    let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for &p in &poly {
+        min_x = min_x.min(p[0]);
+        max_x = max_x.max(p[0]);
+        min_z = min_z.min(p[1]);
+        max_z = max_z.max(p[1]);
+    }
+    let step = 30.0f32;
+    let mut z = min_z;
+    while z <= max_z {
+        let mut x = min_x;
+        while x <= max_x {
+            if crate::shapes::point_in_polygon(&poly, x, z) {
+                if !free([x, z]) || land.height.sample(x, z) < land.sea + 1.0 {
+                    return false;
+                }
+            }
+            x += step;
+        }
+        z += step;
+    }
+    true
+}
+
+/// Finds flat sites for all requested military and civilian airfields.
+pub fn sites(land: &Survey, cfg: &Airfields, job: &Job) -> Result<Vec<AirfieldSite>> {
+    job.stage("Looking for flat ground for airfields");
+    if cfg.military == 0 && cfg.civilian == 0 {
+        return Ok(Vec::new());
+    }
+    let size_m = land.height.cols as f32 * land.height.cell;
+    let margin = 60.0f32.min(size_m * 0.05);
+    let step = (size_m / 44.0).clamp(80.0, 220.0);
+    let n = (size_m / step) as usize;
+    let (rside, barred) = land.keep_out.raster(size_m);
+    let free = |p: P| {
+        if p[0] < 60.0 || p[1] < 60.0 || p[0] > size_m - 60.0 || p[1] > size_m - 60.0 {
+            return false;
+        }
+        let i = ((p[0] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        let j = ((p[1] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        !barred[j * rside + i]
+    };
+
+    let candidates: Vec<(f32, P, f32, f32)> = (0..n * n)
+        .into_par_iter()
+        .filter_map(|k| {
+            let mut rng = StdRng::seed_from_u64(cfg.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k as u64);
+            let p = [((k % n) as f32 + rng.gen_range(0.2..0.8)) * step, ((k / n) as f32 + rng.gen_range(0.2..0.8)) * step];
+            let border = 380.0f32.min(size_m * 0.16);
+            if p[0] < border || p[1] < border || p[0] > size_m - border || p[1] > size_m - border {
+                return None;
+            }
+            let h0 = land.height.sample(p[0], p[1]);
+            if h0 < land.sea + 4.0 {
+                return None;
+            }
+            // Reject spots sitting right on top of a settlement.
+            if land.places.iter().any(|s| (s.pos[0] - p[0]).hypot(s.pos[1] - p[1]) < s.radius + 260.0) {
+                return None;
+            }
+            if !free(p) {
+                return None;
+            }
+            // Test 6 orientations (every 30°) for flatness along a 700 m corridor.
+            let mut best_deg = 0.0f32;
+            let mut best_slope = f32::MAX;
+            for dir_k in 0..6 {
+                let deg = dir_k as f32 * 30.0;
+                let (s, c) = deg.to_radians().sin_cos();
+                let mut ok = true;
+                let mut lo = f32::MAX;
+                let mut hi = f32::MIN;
+                for m in -4..=4 {
+                    let u = m as f32 * 85.0;
+                    let q = [p[0] + u * s, p[1] + u * c];
+                    let h = land.height.sample(q[0], q[1]);
+                    if h < land.sea + 2.0 || !free(q) {
+                        ok = false;
+                        break;
+                    }
+                    lo = lo.min(h);
+                    hi = hi.max(h);
+                }
+                if !ok {
+                    continue;
+                }
+                let slope_deg = ((hi - lo) / 680.0).atan().to_degrees();
+                if slope_deg < best_slope {
+                    best_slope = slope_deg;
+                    best_deg = deg;
+                }
+            }
+            if best_slope > cfg.max_slope {
+                return None;
+            }
+            let nearest_place = land.places.iter().map(|s| (s.pos[0] - p[0]).hypot(s.pos[1] - p[1]) - s.radius).fold(f32::MAX, f32::min);
+            // Flatness dominates; tiny deterministic jitter breaks ties on perfectly flat maps.
+            let score = -best_slope * 10.0 + (nearest_place.min(1800.0) / 1800.0) * 1.5 + rng.gen::<f32>() * 0.5;
+            Some((score, p, best_deg, nearest_place))
+        })
+        .collect();
+
+    job.check()?;
+    let mut mil_left = cfg.military;
+    let mut civ_left = cfg.civilian;
+    let mut out: Vec<AirfieldSite> = Vec::new();
+
+    // Pick military airfields first (prefer inland / further from towns).
+    let mut mil_cands = candidates.clone();
+    mil_cands.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, p, heading, _) in &mil_cands {
+        if mil_left == 0 {
+            break;
+        }
+        if out.iter().any(|o| (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]) < cfg.apart) {
+            continue;
+        }
+        let size = if size_m >= 6000.0 { AirfieldSize::Major } else { AirfieldSize::Base };
+        let preset = AirfieldGen::preset(AirfieldKind::Military, cfg.style, size);
+        let site_seed = cfg.seed.wrapping_mul(31).wrapping_add(out.len() as u64 + 1);
+        let side = AirfieldGen { seed: site_seed, ..preset.clone() }.apron_side_sign();
+        let site = AirfieldSite { kind: AirfieldKind::Military, size, pos: *p, heading: *heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side };
+        if !fits_map(land, &site, size_m, margin, free) {
+            continue;
+        }
+        out.push(site);
+        mil_left -= 1;
+    }
+
+    // Pick civilian airfields (prefer closer to settlements).
+    let mut civ_cands = candidates;
+    civ_cands.sort_by(|a, b| {
+        let sa = a.0 - (a.3.min(2000.0) / 2000.0) * 3.0;
+        let sb = b.0 - (b.3.min(2000.0) / 2000.0) * 3.0;
+        sb.total_cmp(&sa)
+    });
+    for (_, p, heading, _) in &civ_cands {
+        if civ_left == 0 {
+            break;
+        }
+        if out.iter().any(|o| (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]) < cfg.apart) {
+            continue;
+        }
+        let size = AirfieldSize::Regional;
+        let preset = AirfieldGen::preset(AirfieldKind::Civilian, cfg.style, size);
+        let site_seed = cfg.seed.wrapping_mul(31).wrapping_add(out.len() as u64 + 1);
+        let side = AirfieldGen { seed: site_seed, ..preset.clone() }.apron_side_sign();
+        let site = AirfieldSite { kind: AirfieldKind::Civilian, size, pos: *p, heading: *heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side };
+        if !fits_map(land, &site, size_m, margin, free) {
+            continue;
+        }
+        out.push(site);
+        civ_left -= 1;
+    }
+
+    Ok(out)
+}
+
+/// Protective polygons kept clear by fields, caves and biomes.
+pub fn keep_out_areas(w: &World, cfg: &Airfields) -> Vec<Vec<P>> {
+    w.shape_layers
+        .iter()
+        .filter(|l| !cfg.layer.is_empty() && l.name == cfg.layer)
+        .flat_map(|l| &l.shapes)
+        .filter(|s| s.kind == ShapeKind::Polygon)
+        .map(|s| s.points.clone())
+        .collect()
+}
+
+/// Writes airfield keep-out polygons and creates one generator instance per site.
+pub fn put(w: &mut World, cfg: &mut Airfields, found: &[AirfieldSite], name: impl Fn(AirfieldKind, usize) -> String) -> Vec<u64> {
+    if cfg.layer.is_empty() {
+        let taken = |n: &str| w.shape_layers.iter().any(|l| l.name == n);
+        cfg.layer = std::iter::once("Airfields".to_string()).chain((2..).map(|k| format!("Airfields {k}"))).find(|n| !taken(n)).unwrap_or_default();
+    }
+    w.generators.retain(|g| !cfg.made.contains(&g.id));
+    let shapes: Vec<MapShape> = found
+        .iter()
+        .map(|s| MapShape { kind: ShapeKind::Polygon, points: s.outline(95.0, 28.0), attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None })
+        .collect();
+    match w.shape_layers.iter_mut().find(|l| l.name == cfg.layer) {
+        Some(l) => l.shapes = shapes,
+        None => w.shape_layers.push(ShapeLayer { name: cfg.layer.clone(), visible: true, shapes }),
+    }
+    let mut count = [0usize; 2];
+    cfg.made = found
+        .iter()
+        .map(|s| {
+            let slot = usize::from(s.kind == AirfieldKind::Military);
+            count[slot] += 1;
+            let mut gen = AirfieldGen::preset(s.kind, cfg.style, s.size);
+            gen.seed = s.seed;
+            gen.heading = Some(s.heading);
+            let id = new_id();
+            w.generators.push(GeneratorInstance::new(id, name(s.kind, count[slot]), GeneratorKind::Airfield(Box::new(gen)), GenTarget::Point(s.pos)));
+            id
+        })
+        .collect();
+    cfg.made.clone()
+}

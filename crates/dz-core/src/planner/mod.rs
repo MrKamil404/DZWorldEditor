@@ -9,6 +9,8 @@
 //! The rivers and lakes come from the Biomes generator, which runs twice: first for its water
 //! alone, so that places and roads know it, and at the end for all the rest, round what was
 //! built. The second time it keeps the water ([`crate::biomes::BiomeGen::keep_water`]).
+pub mod airfields;
+pub mod castles;
 pub mod digs;
 pub mod fields;
 #[cfg(test)]
@@ -32,12 +34,15 @@ pub enum Step {
     Places,
     Roads,
     Buildings,
+    Airfields,
+    Castles,
     Power,
     Caves,
     Signs,
     Barriers,
     Fields,
     Biomes,
+    SeaIce,
     TownDamage,
     VillageDamage,
     RoadDamage,
@@ -70,8 +75,8 @@ impl Part {
 }
 
 impl Step {
-    pub const ALL: [Step; 18] = [
-        Step::Terrain, Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Power, Step::Caves, Step::Signs, Step::Barriers, Step::Fields, Step::Biomes,
+    pub const ALL: [Step; 21] = [
+        Step::Terrain, Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Airfields, Step::Castles, Step::Power, Step::Caves, Step::Signs, Step::Barriers, Step::Fields, Step::Biomes, Step::SeaIce,
         Step::TownDamage, Step::VillageDamage, Step::RoadDamage, Step::Stands, Step::Snow, Step::Ivy, Step::Bake,
     ];
 
@@ -84,25 +89,28 @@ impl Step {
             Places => &[Terrain, Water],
             Roads => &[Terrain, Water, Places],
             Buildings => &[Terrain, Water, Places, Roads],
-            Power => &[Terrain, Water, Places, Roads, Buildings],
-            Caves => &[Terrain, Water, Places, Roads, Buildings, Power],
+            Airfields => &[Terrain, Water, Places, Roads, Buildings],
+            Castles => &[Terrain, Water, Places, Roads, Buildings, Airfields],
+            Power => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles],
+            Caves => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles, Power],
             Signs => &[Places, Roads, Buildings],
             Barriers => &[Terrain, Places, Roads, Buildings, Power],
-            Fields => &[Terrain, Water, Places, Roads, Buildings, Power, Caves],
-            Biomes => &[Terrain, Water, Places, Roads, Buildings, Power, Caves, Signs, Barriers, Fields],
+            Fields => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles, Power, Caves],
+            Biomes => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles, Power, Caves, Signs, Barriers, Fields],
+            SeaIce => &[Terrain, Water, Buildings, Biomes],
             TownDamage | VillageDamage => &[Places, Roads, Buildings],
             RoadDamage => &[Places, Roads, Buildings, Barriers],
             Stands => &[Terrain, Water, Roads, Buildings, Biomes],
-            Snow | Ivy => &[Buildings],
-            Bake => &[Terrain, Water, Roads, Buildings, Power, Barriers, Fields, Biomes, TownDamage, VillageDamage, RoadDamage, Stands, Snow],
+            Snow | Ivy => &[Buildings, Airfields, Castles],
+            Bake => &[Terrain, Water, Roads, Buildings, Airfields, Castles, Power, Barriers, Fields, Biomes, SeaIce, TownDamage, VillageDamage, RoadDamage, Stands, Snow],
         }
     }
 
     pub fn part(self) -> Part {
         match self {
             Step::Terrain | Step::Water => Part::Land,
-            Step::Places | Step::Roads | Step::Buildings | Step::Power | Step::Signs | Step::Barriers | Step::Caves => Part::Settlements,
-            Step::Fields | Step::Biomes => Part::Nature,
+            Step::Places | Step::Roads | Step::Buildings | Step::Airfields | Step::Castles | Step::Power | Step::Signs | Step::Barriers | Step::Caves => Part::Settlements,
+            Step::Fields | Step::Biomes | Step::SeaIce => Part::Nature,
             Step::Bake => Part::Satellite,
             _ => Part::Details,
         }
@@ -110,12 +118,12 @@ impl Step {
 
     /// Not every map wants these, so a new plan has them off.
     fn is_extra(self) -> bool {
-        matches!(self, Step::Caves | Step::Snow | Step::Ivy)
+        matches!(self, Step::Airfields | Step::Castles | Step::Caves | Step::SeaIce | Step::Snow | Step::Ivy)
     }
 
     /// Whether one generator of the project does this step.
     pub fn has_generator(self) -> bool {
-        !matches!(self, Step::Buildings | Step::Caves | Step::Signs | Step::Bake)
+        !matches!(self, Step::Buildings | Step::Airfields | Step::Castles | Step::Caves | Step::Signs | Step::Bake)
     }
 
     pub fn name(self) -> &'static str {
@@ -125,8 +133,11 @@ impl Step {
             Step::Places => "Settlements",
             Step::Roads => "Roads and motorways",
             Step::Buildings => "Buildings",
+            Step::Airfields => "Airfields",
+            Step::Castles => "Castles and ruins",
             Step::Fields => "Fields",
             Step::Biomes => "Forests, ground and satellite",
+            Step::SeaIce => "Sea ice",
             Step::Power => "High voltage lines",
             Step::Caves => "Caves and mine adits",
             Step::Signs => "Place-name signs",
@@ -150,6 +161,7 @@ impl Step {
             Step::Places => matches!(k, GeneratorKind::Places(_)),
             Step::Roads => matches!(k, GeneratorKind::Roads(_)),
             Step::Fields => matches!(k, GeneratorKind::Fields(_)),
+            Step::SeaIce => matches!(k, GeneratorKind::SeaIce(_)),
             Step::Power => matches!(k, GeneratorKind::PowerNet(_)),
             Step::Barriers => matches!(k, GeneratorKind::BendLine(b) if b.place == RoadPlace::Outside),
             Step::TownDamage => matches!(k, GeneratorKind::Wrecks(g) if g.place == RoadPlace::Towns),
@@ -158,7 +170,7 @@ impl Step {
             Step::Stands => matches!(k, GeneratorKind::Stands(_)),
             Step::Snow => matches!(k, GeneratorKind::Snow(_)),
             Step::Ivy => matches!(k, GeneratorKind::Ivy(_)),
-            Step::Buildings | Step::Caves | Step::Signs | Step::Bake => false,
+            Step::Buildings | Step::Airfields | Step::Castles | Step::Caves | Step::Signs | Step::Bake => false,
         }
     }
 }
@@ -279,8 +291,11 @@ pub struct Planner {
     pub places: StepState,
     pub roads: StepState,
     pub buildings: StepState,
+    pub airfields: StepState,
+    pub castles: StepState,
     pub fields: StepState,
     pub biomes: StepState,
+    pub sea_ice: StepState,
     pub power: StepState,
     pub caves: StepState,
     pub signs: StepState,
@@ -292,6 +307,8 @@ pub struct Planner {
     pub snow: StepState,
     pub ivy: StepState,
     pub bake: StepState,
+    pub airfield_plan: airfields::Airfields,
+    pub castle_plan: castles::Castles,
     pub farmland: fields::Farmland,
     pub digs: digs::Digs,
     pub bakes: Bakes,
@@ -335,7 +352,7 @@ impl Planner {
         p.adopt(w);
         for s in Step::ALL {
             let made = match s {
-                Step::Terrain | Step::Caves | Step::Bake => false,
+                Step::Terrain | Step::Airfields | Step::Castles | Step::Caves | Step::Bake => false,
                 Step::Signs => w.objects.iter().any(|(_, o)| crate::town_signs::is_town_sign(w.objects.model_path(o))),
                 Step::Buildings => p.towns(w).iter().any(|t| find(w, Some(*t)).is_some_and(has_made)),
                 Step::Water => find(w, p.generator(s)).is_some_and(|g| !g.courses.is_empty() || !g.ponds.is_empty()),
@@ -357,8 +374,11 @@ impl Planner {
             Step::Places => &self.places,
             Step::Roads => &self.roads,
             Step::Buildings => &self.buildings,
+            Step::Airfields => &self.airfields,
+            Step::Castles => &self.castles,
             Step::Fields => &self.fields,
             Step::Biomes => &self.biomes,
+            Step::SeaIce => &self.sea_ice,
             Step::Power => &self.power,
             Step::Caves => &self.caves,
             Step::Signs => &self.signs,
@@ -380,8 +400,11 @@ impl Planner {
             Step::Places => &mut self.places,
             Step::Roads => &mut self.roads,
             Step::Buildings => &mut self.buildings,
+            Step::Airfields => &mut self.airfields,
+            Step::Castles => &mut self.castles,
             Step::Fields => &mut self.fields,
             Step::Biomes => &mut self.biomes,
+            Step::SeaIce => &mut self.sea_ice,
             Step::Power => &mut self.power,
             Step::Caves => &mut self.caves,
             Step::Signs => &mut self.signs,
@@ -447,9 +470,10 @@ impl Planner {
             Step::VillageDamage => GeneratorKind::Wrecks(WreckGen::damage_in(RoadPlace::Villages, Damage::Light)),
             Step::RoadDamage => GeneratorKind::Wrecks(WreckGen::damage_in(RoadPlace::Outside, Damage::Light)),
             Step::Stands => GeneratorKind::Stands(Default::default()),
+            Step::SeaIce => GeneratorKind::SeaIce(Box::default()),
             Step::Snow => GeneratorKind::Snow(Default::default()),
             Step::Ivy => GeneratorKind::Ivy(Default::default()),
-            Step::Buildings | Step::Caves | Step::Signs | Step::Bake => return false,
+            Step::Buildings | Step::Airfields | Step::Castles | Step::Caves | Step::Signs | Step::Bake => return false,
         };
         let id = new_id();
         w.generators.push(GeneratorInstance::new(id, name.to_string(), kind, target));
@@ -460,6 +484,8 @@ impl Planner {
     /// A number that changes with the settings of a step.
     pub fn settings(&self, w: &World, s: Step) -> u64 {
         let own = match s {
+            Step::Airfields => Some(json(&airfields::Airfields { made: Vec::new(), layer: String::new(), ..self.airfield_plan.clone() })),
+            Step::Castles => Some(json(&castles::Castles { made: Vec::new(), layer: String::new(), ..self.castle_plan.clone() })),
             Step::Caves => Some(json(&digs::Digs { made: Vec::new(), layer: String::new(), ..self.digs.clone() })),
             Step::Signs => Some(json(&w.keypoints.iter().filter(|k| crate::keypoints::is_town(&k.kind)).map(|k| (&k.name, &k.text, &k.kind, k.x, k.z)).collect::<Vec<_>>())),
             Step::Bake => Some(json(&self.bakes.chosen().iter().map(|p| p.key()).collect::<Vec<_>>())),
@@ -497,6 +523,8 @@ impl Planner {
         }
         let gone = match s {
             Step::Buildings => self.towns(w).is_empty(),
+            Step::Airfields => !self.airfield_plan.made.is_empty() && self.airfield_plan.made.iter().all(|d| find(w, Some(*d)).is_none()),
+            Step::Castles => !self.castle_plan.made.is_empty() && self.castle_plan.made.iter().all(|d| find(w, Some(*d)).is_none()),
             Step::Caves => !self.digs.made.is_empty() && self.digs.made.iter().all(|d| find(w, Some(*d)).is_none()),
             Step::Signs => false,
             Step::Bake => !self.bakes.made.is_empty() && !w.sat.modifiers.iter().any(|m| self.bakes.made.iter().any(|b| b.1 == m.id)),
@@ -538,9 +566,15 @@ impl Planner {
         if let Some(s) = Step::ALL.into_iter().find(|s| *s != Step::Water && self.step(*s).generator == Some(id)) {
             return self.done(w, s);
         }
-        // One place built again keeps the rest as they were.
+        // One place, airfield or castle built again keeps the rest as they were.
         if self.buildings.at > 0 && self.towns(w).contains(&id) {
             self.buildings.key = self.settings(w, Step::Buildings);
+        }
+        if self.airfields.at > 0 && self.airfield_plan.made.contains(&id) {
+            self.airfields.key = self.settings(w, Step::Airfields);
+        }
+        if self.castles.at > 0 && self.castle_plan.made.contains(&id) {
+            self.castles.key = self.settings(w, Step::Castles);
         }
     }
 
@@ -567,6 +601,32 @@ pub fn plan_of(w: &World) -> Planner {
     let mut p = w.meta.planner.clone().unwrap_or_else(|| Planner::of(w));
     p.adopt(w);
     p
+}
+
+/// Puts the airfields on their layer with a generator each, and has the biomes keep off them.
+pub fn put_airfields(w: &mut World, p: &mut Planner, sites: &[airfields::AirfieldSite], name: impl Fn(crate::airfield::AirfieldKind, usize) -> String) -> Vec<u64> {
+    let made = airfields::put(w, &mut p.airfield_plan, sites, name);
+    for g in &mut w.generators {
+        if let (true, GeneratorKind::Biomes(b)) = (Some(g.id) == p.biomes.generator, &mut g.kind) {
+            if !b.keep_off.contains(&p.airfield_plan.layer) {
+                b.keep_off.push(p.airfield_plan.layer.clone());
+            }
+        }
+    }
+    made
+}
+
+/// Puts the castles on their layer with a generator each, and has the biomes keep off them.
+pub fn put_castles(w: &mut World, p: &mut Planner, sites: &[castles::CastleSite], name: impl Fn(crate::castle::CastleSize, usize) -> String) -> Vec<u64> {
+    let made = castles::put(w, &mut p.castle_plan, sites, name);
+    for g in &mut w.generators {
+        if let (true, GeneratorKind::Biomes(b)) = (Some(g.id) == p.biomes.generator, &mut g.kind) {
+            if !b.keep_off.contains(&p.castle_plan.layer) {
+                b.keep_off.push(p.castle_plan.layer.clone());
+            }
+        }
+    }
+    made
 }
 
 /// Puts the caves and adits on their layer with a generator each, see [`digs::put`], and has the

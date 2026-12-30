@@ -25,7 +25,7 @@ fn a_plan_starts_with_the_terrain_only_on_flat_land() {
     let p = Planner::of(&w);
     assert_eq!(p.state(&w, Step::Terrain), State::Off);
     assert!(p.left(&w).starts_with(&[Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Power, Step::Signs]));
-    assert!([Step::Caves, Step::Snow, Step::Ivy].iter().all(|s| p.state(&w, *s) == State::Off), "not every map wants them");
+    assert!([Step::Airfields, Step::Castles, Step::Caves, Step::SeaIce, Step::Snow, Step::Ivy].iter().all(|s| p.state(&w, *s) == State::Off), "not every map wants them");
 }
 
 #[test]
@@ -120,13 +120,13 @@ fn steps_grow_old_with_their_settings_and_the_steps_before_them() {
     // New forests leave the water as it is.
     let biomes = |w: &mut World, f: &dyn Fn(&mut BiomeGen)| w.generators.iter_mut().for_each(|g| if let GeneratorKind::Biomes(b) = &mut g.kind { f(b) });
     biomes(&mut w, &|b| b.forest_cover = 0.4);
-    assert_eq!(p.left(&w), [Step::Biomes, Step::Stands, Step::Bake]);
-    [Step::Biomes, Step::Stands, Step::Bake].iter().for_each(|s| p.done(&w, *s));
+    assert_eq!(p.left(&w), [Step::Biomes, Step::SeaIce, Step::Stands, Step::Bake]);
+    [Step::Biomes, Step::SeaIce, Step::Stands, Step::Bake].iter().for_each(|s| p.done(&w, *s));
     // New rivers make all that comes after them old.
     biomes(&mut w, &|b| b.river.width = 12.0);
     assert_eq!(p.state(&w, Step::Water), State::Old);
     assert_eq!(p.left(&w), Step::ALL[1..]);
-    [Step::Signs, Step::Snow, Step::Ivy, Step::Power, Step::Caves].iter().for_each(|s| p.step_mut(*s).on = false);
+    [Step::Signs, Step::Snow, Step::Ivy, Step::Power, Step::Caves, Step::Airfields, Step::Castles, Step::SeaIce].iter().for_each(|s| p.step_mut(*s).on = false);
     p.done(&w, Step::Water);
     assert_eq!(p.state(&w, Step::Water), State::Done);
     assert_eq!(p.state(&w, Step::Roads), State::Old);
@@ -238,4 +238,52 @@ fn a_small_steep_spot_in_a_field_is_ploughed_over_but_not_a_house() {
     };
     assert_eq!(field(false), side * side);
     assert_eq!(field(true), side * side - 3);
+}
+
+#[test]
+fn planner_finds_airfields_and_castles_on_suitable_land() {
+    let mut w = flat();
+    let side = w.base.cols;
+    // Build a gentle hill for the castle while leaving the rest of the 4 km map flat for airfields.
+    for j in 0..w.base.rows {
+        for i in 0..side {
+            let x = i as f32 * 8.0;
+            let z = j as f32 * 8.0;
+            let r = (x - 1000.0).hypot(z - 1000.0);
+            let hill = (-(r * r) / (120.0 * 120.0)).exp() * 28.0;
+            w.base.data[j * side + i] = 60.0 + hill;
+        }
+    }
+    w.recompose(None);
+    let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    let mut p = Planner::of(&w);
+    p.ensure(&mut w, Step::Biomes, "Biomes");
+
+    let af_cfg = airfields::Airfields { military: 1, civilian: 1, apart: 900.0, ..Default::default() };
+    let af_sites = airfields::sites(&land, &af_cfg, &Job::default()).unwrap();
+    assert_eq!(af_sites.len(), 2);
+    assert!((af_sites[0].pos[0] - af_sites[1].pos[0]).hypot(af_sites[0].pos[1] - af_sites[1].pos[1]) >= 900.0);
+    let size_m = w.meta.size_m();
+    for s in &af_sites {
+        for c in s.outline(95.0, 28.0) {
+            assert!(c[0] >= 40.0 && c[0] <= size_m - 40.0 && c[1] >= 40.0 && c[1] <= size_m - 40.0, "airfield corner out of bounds: {c:?} (size_m={size_m})");
+        }
+    }
+    let af_ids = put_airfields(&mut w, &mut p, &af_sites, |k, n| format!("{k:?} {n}"));
+    assert_eq!(af_ids.len(), 2);
+    assert_eq!(airfields::keep_out_areas(&w, &p.airfield_plan).len(), 2);
+
+    let cs_cfg = castles::Castles { citadels: 1, keeps: 0, ruins: 0, min_prominence: 10.0, ..Default::default() };
+    let cs_sites = castles::sites(&land, &cs_cfg, &Job::default()).unwrap();
+    assert_eq!(cs_sites.len(), 1);
+    assert!(cs_sites[0].prominence >= 10.0);
+    assert!((cs_sites[0].pos[0] - 1000.0).hypot(cs_sites[0].pos[1] - 1000.0) < 120.0);
+    let cs_ids = put_castles(&mut w, &mut p, &cs_sites, |s, n| format!("{s:?} {n}"));
+    assert_eq!(cs_ids.len(), 1);
+    assert_eq!(castles::keep_out_areas(&w, &p.castle_plan).len(), 1);
+
+    // Biomes keeps off both layers.
+    let Some(GeneratorKind::Biomes(b)) = w.generators.iter().find(|g| Some(g.id) == p.biomes.generator).map(|g| &g.kind) else { panic!() };
+    assert!(b.keep_off.contains(&p.airfield_plan.layer));
+    assert!(b.keep_off.contains(&p.castle_plan.layer));
 }

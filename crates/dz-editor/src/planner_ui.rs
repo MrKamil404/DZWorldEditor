@@ -8,7 +8,7 @@ use super::town_ui::share;
 use super::*;
 use dz_core::biomes::BiomeGen;
 use dz_core::landscape::BendLineGen;
-use dz_core::planner::{digs, fields, plan_of, put_digs, put_fields, BakePart, Planner, State, Step};
+use dz_core::planner::{airfields, castles, digs, fields, plan_of, put_airfields, put_castles, put_digs, put_fields, BakePart, Planner, State, Step};
 use std::collections::VecDeque;
 
 #[derive(Default)]
@@ -55,8 +55,11 @@ fn icon(s: Step) -> &'static str {
         Step::Places => MAP_PIN,
         Step::Roads => ROAD_HORIZON,
         Step::Buildings => HOUSE,
+        Step::Airfields => AIRPLANE,
+        Step::Castles => SHIELD,
         Step::Fields => GRAINS,
         Step::Biomes => TREE_EVERGREEN,
+        Step::SeaIce => SNOWFLAKE,
         Step::Power => LIGHTNING,
         Step::Caves => SHOVEL,
         Step::Signs => SIGNPOST,
@@ -76,8 +79,11 @@ fn about_step(s: Step) -> &'static str {
         Step::Places => "Chooses where cities, towns, villages and hamlets lie and names them. Move, rename or leave them out on the map before you go on.",
         Step::Roads => "Joins the settlements with motorways, main roads, local roads and tracks. They are drawn on the map before they are made.",
         Step::Buildings => "Builds every settlement along the roads that lead through it.",
+        Step::Airfields => "Finds flat ground clear of water, settlements and roads for military and civilian airfields, each as a generator you can move or edit.",
+        Step::Castles => "Finds prominent hilltops clear of settlements and airfields for castles and ruins, each as a generator you can move or edit.",
         Step::Fields => "Lays fields round the settlements, off roads, water, buildings and steep ground.",
         Step::Biomes => "Plants forests, places rocks and paints the ground and the satellite image round all that was built.",
+        Step::SeaIce => "Lays Sakhal sea-ice shelves, pack ice with open water leads, and optional navigable bridges off the coast.",
         Step::Power => "Joins the towns with high voltage lines and transformer stations. Forests later leave a strip free under them.",
         Step::Caves => "Finds hillsides for caves and mine adits and digs them out. Each becomes a generator with a line you can change.",
         Step::Signs => "Puts signs with the names of the places at the roads into them.",
@@ -108,7 +114,7 @@ fn world(app: &App) -> Option<&World> {
 
 /// Whether the ground can be shaped, painted and laid with roads: a map of the game keeps its own.
 fn allowed(app: &App, s: Step) -> bool {
-    !(app.ground_locked() && matches!(s, Step::Terrain | Step::Water | Step::Fields | Step::Caves | Step::Bake))
+    !(app.ground_locked() && matches!(s, Step::Terrain | Step::Water | Step::Airfields | Step::Fields | Step::Caves | Step::Bake))
 }
 
 /// The steps with how they stand, worked out again when the project changed.
@@ -292,6 +298,8 @@ fn clear(app: &mut App, first: Step) {
     // Their water belongs to a step that is not made again.
     let but_water: Vec<u64> = forests.iter().filter_map(|s| p.generator(*s)).filter(|id| has_run(w, *id)).collect();
     if again.contains(&Step::Buildings) { ids.extend(p.towns(w)); }
+    if again.contains(&Step::Airfields) { ids.extend(&p.airfield_plan.made); }
+    if again.contains(&Step::Castles) { ids.extend(&p.castle_plan.made); }
     if again.contains(&Step::Caves) { ids.extend(&p.digs.made); }
     ids.retain(|id| has_run(w, *id));
     ids.dedup();
@@ -337,6 +345,8 @@ fn make(app: &mut App, s: Step) {
             }
             towns.into_iter().for_each(|id| app.queue_generator(id));
         }
+        Step::Airfields => make_airfields(app),
+        Step::Castles => make_castles(app),
         Step::Fields => make_fields(app),
         Step::Caves => make_digs(app),
         Step::Signs => app.make_town_signs(None),
@@ -402,6 +412,73 @@ fn make_digs(app: &mut App) {
     });
 }
 
+/// Finds flat land for airfields and queues each generator.
+fn make_airfields(app: &mut App) {
+    let Some(w) = world(app) else { return };
+    let p = plan_of(w);
+    let there: Vec<u64> = p.airfield_plan.made.iter().copied().filter(|id| w.generators.iter().any(|g| g.id == *id)).collect();
+    if p.airfield_plan.keep && !there.is_empty() { return there.into_iter().for_each(|id| app.queue_generator(id)); }
+    if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(there, Vec::new())) { crate::deleting::execute(app, &plan); }
+    let Some(w) = world(app) else { return };
+    let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
+    let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
+    app.spawn(t(Step::Airfields.name()), move |job| {
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        (land.keep_out.road_margin, land.keep_out.building_margin) = (35.0, 60.0);
+        let found = airfields::sites(&land, &p.airfield_plan, job)?;
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = &a.doc else { return };
+            let (shapes, generators) = (d.world.shape_layers.clone(), d.world.generators.clone());
+            let mut made = Vec::new();
+            change(a, Some(t(Step::Airfields.name())), |p, w| {
+                made = put_airfields(w, p, &found, |k, n| tf(if k == dz_core::airfield::AirfieldKind::Military { "Military airfield {0}" } else { "Civilian airfield {0}" }, &[&n.to_string()]));
+            });
+            if let Some(d) = &mut a.doc {
+                d.history.push(t(Step::Airfields.name()), Change::Group(vec![Change::Shapes(shapes), Change::Generators(generators)]));
+                d.history.group_last(2, t(Step::Airfields.name()));
+            }
+            if made.is_empty() { a.warn(t("No ground here is flat and clear enough for an airfield")); }
+            made.into_iter().for_each(|id| a.queue_generator(id));
+        }) as Finish)
+    });
+}
+
+/// Finds prominent hilltops for castles and ruins and queues each generator.
+fn make_castles(app: &mut App) {
+    let Some(w) = world(app) else { return };
+    let p = plan_of(w);
+    let there: Vec<u64> = p.castle_plan.made.iter().copied().filter(|id| w.generators.iter().any(|g| g.id == *id)).collect();
+    if p.castle_plan.keep && !there.is_empty() { return there.into_iter().for_each(|id| app.queue_generator(id)); }
+    if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(there, Vec::new())) { crate::deleting::execute(app, &plan); }
+    let Some(w) = world(app) else { return };
+    let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
+    let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
+    land.keep_out.areas.extend(airfields::keep_out_areas(w, &p.airfield_plan));
+    app.spawn(t(Step::Castles.name()), move |job| {
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        (land.keep_out.road_margin, land.keep_out.building_margin) = (25.0, 40.0);
+        let found = castles::sites(&land, &p.castle_plan, job)?;
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = &a.doc else { return };
+            let (shapes, generators) = (d.world.shape_layers.clone(), d.world.generators.clone());
+            let mut made = Vec::new();
+            change(a, Some(t(Step::Castles.name())), |p, w| {
+                made = put_castles(w, p, &found, |sz, n| tf(match sz {
+                    dz_core::castle::CastleSize::Citadel => "Citadel {0}",
+                    dz_core::castle::CastleSize::Keep => "Castle {0}",
+                    dz_core::castle::CastleSize::Ruin => "Castle ruin {0}",
+                }, &[&n.to_string()]));
+            });
+            if let Some(d) = &mut a.doc {
+                d.history.push(t(Step::Castles.name()), Change::Group(vec![Change::Shapes(shapes), Change::Generators(generators)]));
+                d.history.group_last(2, t(Step::Castles.name()));
+            }
+            if made.is_empty() { a.warn(t("No hilltop here is high enough for a castle")); }
+            made.into_iter().for_each(|id| a.queue_generator(id));
+        }) as Finish)
+    });
+}
+
 /// Finds land for the fields and lets their generator sow it.
 fn make_fields(app: &mut App) {
     let Some(id) = generator(app, Step::Fields) else { return };
@@ -416,6 +493,8 @@ fn make_fields(app: &mut App) {
     let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| g.id == id || p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
     let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
     land.keep_out.areas.extend(digs::mouths(w, &p.digs));
+    land.keep_out.areas.extend(airfields::keep_out_areas(w, &p.airfield_plan));
+    land.keep_out.areas.extend(castles::keep_out_areas(w, &p.castle_plan));
     app.spawn(t("Fields"), move |job| {
         land.keep_out.buildings = resolve_buildings(&raw, &db);
         let shapes = fields::outlines(&land, &p.farmland, job)?;
@@ -550,6 +629,20 @@ fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut
                 if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::HOUSE, crate::theme::pal().kind_generator, format!("{}  ·  {}", g.name, t(town.size.name())), &built).clicked() { *act = Some(Act::Open(g.id)); }
             }
         }
+        Step::Airfields => {
+            airfield_plan_settings(app, ui, plan);
+            let Some(w) = world(app) else { return };
+            for g in w.generators.iter().filter(|g| plan.airfield_plan.made.contains(&g.id)) {
+                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::AIRPLANE, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
+            }
+        }
+        Step::Castles => {
+            castle_plan_settings(app, ui, plan);
+            let Some(w) = world(app) else { return };
+            for g in w.generators.iter().filter(|g| plan.castle_plan.made.contains(&g.id)) {
+                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::SHIELD, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
+            }
+        }
         Step::Caves => {
             dig_settings(app, ui, plan);
             let Some(w) = world(app) else { return };
@@ -598,6 +691,39 @@ fn farmland(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     if f != plan.farmland { change(app, None, |p, _| p.farmland = f); }
 }
 
+fn airfield_plan_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    let mut cfg = plan.airfield_plan.clone();
+    crate::theme::slider_field(ui, &t("Military airfields"), crate::theme::ValueField::new(&mut cfg.military, 0..=6));
+    crate::theme::slider_field(ui, &t("Civilian airfields"), crate::theme::ValueField::new(&mut cfg.civilian, 0..=8));
+    row(ui, &t("Built like on"), |ui| {
+        egui::ComboBox::from_id_salt("plan_af_style").selected_text(t(cfg.style.name())).show_ui(ui, |ui| {
+            for s in dz_core::airfield::AirfieldStyle::ALL { ui.selectable_value(&mut cfg.style, s, t(s.name())); }
+        });
+    });
+    number(ui, t("Distance between them m"), &mut cfg.apart, 800.0..=8000.0);
+    number(ui, t("Max slope"), &mut cfg.max_slope, 1.0..=12.0);
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut cfg.seed)); });
+    crate::theme::check_row(ui, &mut cfg.keep, &t("Keep those there are"));
+    if cfg != plan.airfield_plan { change(app, None, |p, _| p.airfield_plan = cfg); }
+}
+
+fn castle_plan_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    let mut cfg = plan.castle_plan.clone();
+    crate::theme::slider_field(ui, &t("Citadels"), crate::theme::ValueField::new(&mut cfg.citadels, 0..=6));
+    crate::theme::slider_field(ui, &t("Keeps"), crate::theme::ValueField::new(&mut cfg.keeps, 0..=10));
+    crate::theme::slider_field(ui, &t("Hilltop ruins"), crate::theme::ValueField::new(&mut cfg.ruins, 0..=12));
+    row(ui, &t("Built like on"), |ui| {
+        egui::ComboBox::from_id_salt("plan_cs_style").selected_text(t(cfg.style.name())).show_ui(ui, |ui| {
+            for s in dz_core::castle::CastleStyle::ALL { ui.selectable_value(&mut cfg.style, s, t(s.name())); }
+        });
+    });
+    number(ui, t("Min hill height m"), &mut cfg.min_prominence, 3.0..=40.0);
+    number(ui, t("Distance between them m"), &mut cfg.apart, 400.0..=5000.0);
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut cfg.seed)); });
+    crate::theme::check_row(ui, &mut cfg.keep, &t("Keep those there are"));
+    if cfg != plan.castle_plan { change(app, None, |p, _| p.castle_plan = cfg); }
+}
+
 /// How many caves and adits there are; how each looks is up to its generator.
 fn dig_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     let mut d = plan.digs.clone();
@@ -630,7 +756,17 @@ pub fn script(app: &mut App, arg: &str) {
             set_json(&mut f, rest, "FARMLAND");
             change(app, None, |p, _| p.farmland = f);
         }
-        // `digs {...}` and `bakes {...}` for the two steps without a generator of their own.
+        // `digs {...}`, `airfields {...}`, `castles {...}` and `bakes {...}` for multi-site steps.
+        "airfields" => {
+            let mut f = world(app).map(|w| plan_of(w).airfield_plan).unwrap_or_default();
+            set_json(&mut f, rest, "AIRFIELDS");
+            change(app, None, |p, _| p.airfield_plan = f);
+        }
+        "castles" => {
+            let mut f = world(app).map(|w| plan_of(w).castle_plan).unwrap_or_default();
+            set_json(&mut f, rest, "CASTLES");
+            change(app, None, |p, _| p.castle_plan = f);
+        }
         "digs" => {
             let mut d = world(app).map(|w| plan_of(w).digs).unwrap_or_default();
             set_json(&mut d, rest, "DIGS");
@@ -653,6 +789,7 @@ pub fn script(app: &mut App, arg: &str) {
                 GeneratorKind::Fields(g) => set_json(g, text, "FIELDS"),
                 GeneratorKind::PowerNet(g) => set_json(&mut **g, text, "POWER"),
                 GeneratorKind::Stands(g) => set_json(g, text, "STANDS"),
+                GeneratorKind::SeaIce(g) => set_json(&mut **g, text, "SEAICE"),
                 GeneratorKind::BendLine(g) => set_json(g, text, "BENDS"),
                 GeneratorKind::Wrecks(g) => set_json(g, text, "WRECKS"),
                 _ => {}

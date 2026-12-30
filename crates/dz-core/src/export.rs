@@ -985,6 +985,23 @@ pub fn world_config_text(w: &World, root: Option<&Path>, has_navmesh: bool) -> S
             addons.push(a.to_string());
         }
     }
+    // Auto-include DLC asset addons whenever placed models reference them.
+    let (mut uses_water_sakhal, mut uses_struct_sakhal, mut uses_struct_bliss) = (false, false, false);
+    for m in &w.objects.models {
+        let p = m.path.to_ascii_lowercase();
+        if p.contains("water_sakhal") { uses_water_sakhal = true; }
+        if p.contains("structures_sakhal") { uses_struct_sakhal = true; }
+        if p.contains("structures_bliss") { uses_struct_bliss = true; }
+    }
+    for (used, addon) in [
+        (uses_water_sakhal, "DZ_Water_Sakhal"),
+        (uses_struct_sakhal, "DZ_Structures_Sakhal"),
+        (uses_struct_bliss, "DZ_Structures_Bliss"),
+    ] {
+        if used && !addons.iter().any(|x| x.eq_ignore_ascii_case(addon)) {
+            addons.push(addon.to_string());
+        }
+    }
     let addons = addons.iter().filter(|a| !a.is_empty()).map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(",");
     let description = if cfg.description.trim().is_empty() { w.meta.name.clone() } else { cfg.description.clone() };
     let zoom = |k: usize, max: &str, digits: &str| {
@@ -1628,6 +1645,12 @@ mod tests {
         let cfg = world_config_text(&w, None, false);
         assert!(cfg.contains("class ChernarusPlus: CAWorld") && cfg.contains("class Isle: ChernarusPlus"), "{cfg}");
         assert!(cfg.contains("requiredAddons[]={\"DZ_Data\",\"DZ_Worlds_Chernarusplus_World\",\"MyMod_Data\"};"), "{cfg}");
+        // Models from DLC folders auto-append their requiredAddons.
+        let m_ice = w.objects.intern(r"dz\water_sakhal\ice_sea\ice_sea_piece_1.p3d");
+        let m_bliss = w.objects.intern(r"dz\structures_bliss\specific\castles\castle_wall3.p3d");
+        let _ = (m_ice, m_bliss);
+        let cfg_dlc = world_config_text(&w, None, false);
+        assert!(cfg_dlc.contains("\"DZ_Water_Sakhal\"") && cfg_dlc.contains("\"DZ_Structures_Bliss\""), "{cfg_dlc}");
         assert!(cfg.contains("description=\"The isle\"") && cfg.contains("hasOcean=0") && cfg.contains("centerPosition[]={100.0,200.0,"), "{cfg}");
         assert!(cfg.contains("stepX=50;") && cfg.contains("stepY=-5000;"), "{cfg}");
         assert!(cfg.contains("\t\tminTreesInForestSquare=10;\n\t\tclass Ambient {};\n\t};"), "{cfg}");

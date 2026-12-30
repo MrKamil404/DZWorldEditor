@@ -29243,5 +29243,650 @@
     "pl": "Zaznaczono obiektów: {0}",
     "de": "{0} Objekte ausgewählt",
     "ru": "Выбрано объектов: {0}"
+  },
+  "Airfield": {
+    "pl": "Lotnisko",
+    "de": "Flugplatz",
+    "ru": "Аэродром"
+  },
+  "Civilian airfield": {
+    "pl": "Lotnisko cywilne",
+    "de": "Zivilflugplatz",
+    "ru": "Гражданский аэродром"
+  },
+  "Military airfield": {
+    "pl": "Lotnisko wojskowe",
+    "de": "Militärflugplatz",
+    "ru": "Военный аэродром"
+  },
+  "Bush airstrip": {
+    "pl": "Polowe lądowisko",
+    "de": "Buschlandebahn",
+    "ru": "Полевая полоса"
+  },
+  "Regional": {
+    "pl": "Regionalne",
+    "de": "Regional",
+    "ru": "Региональный"
+  },
+  "Airbase": {
+    "pl": "Baza lotnicza",
+    "de": "Luftwaffenstützpunkt",
+    "ru": "Авиабаза"
+  },
+  "Major airbase": {
+    "pl": "Duża baza lotnicza",
+    "de": "Großer Luftwaffenstützpunkt",
+    "ru": "Крупная авиабаза"
+  },
+  "Heavy airbase": {
+    "pl": "Ciężka baza lotnicza",
+    "de": "Schwerer Luftwaffenstützpunkt",
+    "ru": "Крупная военная авиабаза"
+  },
+  "Grass and dirt": {
+    "pl": "Trawa i ziemia",
+    "de": "Gras und Erde",
+    "ru": "Трава и грунт"
+  },
+  "Airfield size": {
+    "pl": "Rozmiar lotniska",
+    "de": "Flugplatzgröße",
+    "ru": "Размер аэродрома"
+  },
+  "Runway surface": {
+    "pl": "Nawierzchnia pasa",
+    "de": "Startbahnoberfläche",
+    "ru": "Покрытие полосы"
+  },
+  "Fills in all settings below as for a new airfield of this kind and size.": {
+    "pl": "Ustawia wszystkie opcje poniżej jak dla nowego lotniska tego typu i rozmiaru.",
+    "de": "Setzt alle Einstellungen unten wie für einen neuen Flugplatz dieser Art und Größe.",
+    "ru": "Заполняет все настройки ниже как для нового аэродрома этого типа и размера."
+  },
+  "Runway and lighting": {
+    "pl": "Pas startowy i oświetlenie",
+    "de": "Startbahn und Befeuerung",
+    "ru": "ВПП и освещение"
+  },
+  "Runway length": {
+    "pl": "Długość pasa",
+    "de": "Startbahnlänge",
+    "ru": "Длина ВПП"
+  },
+  "Runway width": {
+    "pl": "Szerokość pasa",
+    "de": "Startbahnbreite",
+    "ru": "Ширина ВПП"
+  },
+  "Fixed runway heading": {
+    "pl": "Stały azymut pasa",
+    "de": "Feste Bahnrichtung",
+    "ru": "Фиксированный курс ВПП"
+  },
+  "Custom runway number": {
+    "pl": "Własny numer pasa",
+    "de": "Eigene Bahnnummer",
+    "ru": "Свой номер полосы"
+  },
+  "Runway number": {
+    "pl": "Numer pasa",
+    "de": "Bahnnummer",
+    "ru": "Номер полосы"
+  },
+  "Threshold A": {
+    "pl": "Próg A",
+    "de": "Schwelle A",
+    "ru": "Порог A"
+  },
+  "Threshold B": {
+    "pl": "Próg B",
+    "de": "Schwelle B",
+    "ru": "Порог B"
+  },
+  "Heading": {
+    "pl": "Azymut",
+    "de": "Kurs",
+    "ru": "Курс"
+  },
+  "Surface decay and grass": {
+    "pl": "Degradacja i trawa w fugach",
+    "de": "Verfall und Gras in Fugen",
+    "ru": "Износ и трава в швах"
+  },
+  "Runway edge and PAPI lights": {
+    "pl": "Światła krawędziowe i PAPI",
+    "de": "Rand- und PAPI-Lichter",
+    "ru": "Боковые огни и PAPI"
+  },
+  "Buildings and perimeter": {
+    "pl": "Zabudowa i perymetr",
+    "de": "Gebäude und Umzäunung",
+    "ru": "Здания и периметр"
+  },
+  "Fenced": {
+    "pl": "Ogrodzone",
+    "de": "Eingezäunt",
+    "ru": "Огорожено"
+  },
+  "HAS shelters and tents": {
+    "pl": "Schrony HAS i namioty",
+    "de": "Flugzeugbunker und Zelte",
+    "ru": "Укрытия HAS и палатки"
+  },
+  "Extra hangars": {
+    "pl": "Dodatkowe hangary",
+    "de": "Zusätzliche Hangars",
+    "ru": "Дополнительные ангары"
+  },
+  "Medical evacuation camp": {
+    "pl": "Obóz ewakuacji medycznej",
+    "de": "Medizinisches Evakuierungslager",
+    "ru": "Медпункт эвакуации"
+  },
+  "Add map Airport keypoint": {
+    "pl": "Dodaj punkt mapy (Airport)",
+    "de": "Kartenpunkt Airport hinzufügen",
+    "ru": "Добавить метку Airport"
+  },
+  "Ground and access": {
+    "pl": "Teren i dojazd",
+    "de": "Gelände und Zufahrt",
+    "ru": "Рельеф и подъезд"
+  },
+  "Levelled": {
+    "pl": "Wyrównany",
+    "de": "Eingeebnet",
+    "ru": "Выровнено"
+  },
+  "Level runway plateau": {
+    "pl": "Wyrównaj płaszczyznę pasa",
+    "de": "Startbahnplateau einebnen",
+    "ru": "Выровнять плато ВПП"
+  },
+  "Clear trees and approach paths": {
+    "pl": "Wytnij drzewa na pasie i podejściach",
+    "de": "Bäume auf Bahn und Anflug entfernen",
+    "ru": "Убрать деревья с ВПП и подходов"
+  },
+  "Paint concrete and gravel": {
+    "pl": "Maluj beton i żwir",
+    "de": "Beton und Kies malen",
+    "ru": "Покрасить бетон и гравий"
+  },
+  "Join road within": {
+    "pl": "Dołącz do drogi w zasięgu",
+    "de": "Straße anschließen bis",
+    "ru": "Присоединить к дороге в радиусе"
+  },
+  "{0}: RWY {1}/{2}, {3} buildings, {4} objects": {
+    "pl": "{0}: pas {1}/{2}, {3} budynków, {4} obiektów",
+    "de": "{0}: RWY {1}/{2}, {3} Gebäude, {4} Objekte",
+    "ru": "{0}: ВПП {1}/{2}, {3} зданий, {4} объектов"
+  },
+  "Castle": {
+    "pl": "Zamek",
+    "de": "Burg",
+    "ru": "Замок"
+  },
+  "Medieval castle": {
+    "pl": "Zamek średniowieczny",
+    "de": "Mittelalterliche Burg",
+    "ru": "Средневековый замок"
+  },
+  "Castle ruins": {
+    "pl": "Ruiny zamku",
+    "de": "Burgruine",
+    "ru": "Руины замка"
+  },
+  "Hilltop ruin": {
+    "pl": "Ruiny na wzgórzu",
+    "de": "Hügelruine",
+    "ru": "Руины на холме"
+  },
+  "Keep and bailey": {
+    "pl": "Donżon z dziedzińcem",
+    "de": "Bergfried und Burghof",
+    "ru": "Донжон с двором"
+  },
+  "Double-ring citadel": {
+    "pl": "Dwupierścieniowa cytadela",
+    "de": "Doppelring-Zitadelle",
+    "ru": "Двухкольцевая цитадель"
+  },
+  "Castle size": {
+    "pl": "Skala zamku",
+    "de": "Burggröße",
+    "ru": "Размер замка"
+  },
+  "Castle radius": {
+    "pl": "Promień zamku",
+    "de": "Burgradius",
+    "ru": "Радиус замка"
+  },
+  "Fills in all settings below as for a new castle of this style and size.": {
+    "pl": "Ustawia wszystkie opcje poniżej jak dla nowego zamku tego stylu i rozmiaru.",
+    "de": "Setzt alle Einstellungen unten wie für eine neue Burg dieses Stils und dieser Größe.",
+    "ru": "Заполняет все настройки ниже как для нового замка этого стиля и размера."
+  },
+  "Walls and layout": {
+    "pl": "Mury i układ",
+    "de": "Mauern und Grundriss",
+    "ru": "Стены и план"
+  },
+  "Ruination and breaches": {
+    "pl": "Stopień ruiny i wyłomy",
+    "de": "Verfall und Breschen",
+    "ru": "Степень разрушения и проломы"
+  },
+  "Outer bailey ring": {
+    "pl": "Pierścień podzamcza",
+    "de": "Vorburg-Ring",
+    "ru": "Внешний двор"
+  },
+  "Fixed gate direction": {
+    "pl": "Stały kierunek bramy",
+    "de": "Feste Torrichtung",
+    "ru": "Фиксированное направление ворот"
+  },
+  "Gate heading": {
+    "pl": "Azymut bramy",
+    "de": "Torkurs",
+    "ru": "Курс ворот"
+  },
+  "Tourist trail and shelter": {
+    "pl": "Szlak turystyczny i wiata",
+    "de": "Wanderweg und Schutzhütte",
+    "ru": "Тропа и навес"
+  },
+  "Add map Ruin keypoint": {
+    "pl": "Dodaj punkt mapy (Ruin)",
+    "de": "Kartenpunkt Ruin hinzufügen",
+    "ru": "Добавить метку Ruin"
+  },
+  "Hilltop and foliage": {
+    "pl": "Wzgórze i roślinność",
+    "de": "Hügel und Bewuchs",
+    "ru": "Холм и растительность"
+  },
+  "Hilltop shaping": {
+    "pl": "Kształtowanie wzgórza",
+    "de": "Hügelformung",
+    "ru": "Формирование холма"
+  },
+  "Courtyard trees and bushes": {
+    "pl": "Drzewa i krzaki na dziedzińcu",
+    "de": "Bäume und Büsche im Hof",
+    "ru": "Деревья и кусты во дворе"
+  },
+  "Slope rock outcrops": {
+    "pl": "Głazy na stokach",
+    "de": "Felsbrocken am Hang",
+    "ru": "Валуны на склонах"
+  },
+  "Clear trees inside courtyard": {
+    "pl": "Wytnij drzewa w dziedzińcu",
+    "de": "Bäume im Hof entfernen",
+    "ru": "Убрать деревья со двора"
+  },
+  "Paint gravel courtyard": {
+    "pl": "Maluj żwirowy dziedziniec",
+    "de": "Kieshof malen",
+    "ru": "Покрасить гравийный двор"
+  },
+  "Courtyard surface": {
+    "pl": "Powierzchnia dziedzińca",
+    "de": "Hofoberfläche",
+    "ru": "Поверхность двора"
+  },
+  "{0}: {1} castle structures, gate at {2} deg, {3} objects": {
+    "pl": "{0}: {1} elementów zamku, brama {2}°, {3} obiektów",
+    "de": "{0}: {1} Burgbauteile, Tor bei {2}°, {3} Objekte",
+    "ru": "{0}: {1} построек замка, ворота {2}°, {3} объектов"
+  },
+  "Sea ice": {
+    "pl": "Kry lodowe na morzu",
+    "de": "Meereis",
+    "ru": "Морской лёд"
+  },
+  "Sea ice field": {
+    "pl": "Pole kry lodowej",
+    "de": "Meereisfeld",
+    "ru": "Поле морского льда"
+  },
+  "Coastal ice shelf": {
+    "pl": "Przybrzeżny szelf lodowy",
+    "de": "Küsteneisschelf",
+    "ru": "Прибрежный шельфовый лёд"
+  },
+  "Pack ice and leads": {
+    "pl": "Pak lodowy i kanały",
+    "de": "Packeis und Rinnen",
+    "ru": "Паковый лёд и полыньи"
+  },
+  "Island ice bridge": {
+    "pl": "Most lodowy na wyspę",
+    "de": "Eisbrücke zur Insel",
+    "ru": "Ледовый мост к острову"
+  },
+  "Open sea drift": {
+    "pl": "Dryf na otwartym morzu",
+    "de": "Treibendes Eis auf See",
+    "ru": "Дрейф в открытом море"
+  },
+  "Ice pattern": {
+    "pl": "Wzór lodu",
+    "de": "Eismuster",
+    "ru": "Тип льда"
+  },
+  "Ice zones and leads": {
+    "pl": "Strefy lodu i kanały",
+    "de": "Eiszonen und Rinnen",
+    "ru": "Зоны льда и полыньи"
+  },
+  "Fast ice shelf width": {
+    "pl": "Szerokość stałego lodu",
+    "de": "Breite des Festeises",
+    "ru": "Ширина припая"
+  },
+  "Pack ice belt width": {
+    "pl": "Szerokość pasa paku",
+    "de": "Breite des Packeises",
+    "ru": "Ширина пакового льда"
+  },
+  "Ice coverage": {
+    "pl": "Pokrycie lodem",
+    "de": "Eisbedeckung",
+    "ru": "Покрытие льдом"
+  },
+  "Open water leads": {
+    "pl": "Kanały otwartej wody",
+    "de": "Offene Wasserrinnen",
+    "ru": "Каналы открытой воды"
+  },
+  "Drift wind angle": {
+    "pl": "Kierunek wiatru / dryfu",
+    "de": "Drift-Windrichtung",
+    "ru": "Угол дрейфа по ветру"
+  },
+  "Bridges and safety": {
+    "pl": "Mosty i bezpieczeństwo",
+    "de": "Brücken und Sicherheit",
+    "ru": "Мосты и безопасность"
+  },
+  "Navigable ice bridges": {
+    "pl": "Przeskakiwalne mosty lodowe",
+    "de": "Begehbare Eisbrücken",
+    "ru": "Проходимые ледовые мосты"
+  },
+  "Max jump gap": {
+    "pl": "Maks. przerwa skoku",
+    "de": "Max. Sprungabstand",
+    "ru": "Макс. прыжок"
+  },
+  "Min water depth": {
+    "pl": "Min. głębokość wody",
+    "de": "Min. Wassertiefe",
+    "ru": "Мин. глубина воды"
+  },
+  "Harbor clearance": {
+    "pl": "Bufor portu i pomostów",
+    "de": "Hafenabstand",
+    "ru": "Отступ от портов"
+  },
+  "Stranded boat wrecks": {
+    "pl": "Wraki łodzi na lodzie",
+    "de": "Gestrandete Bootswracks",
+    "ru": "Обломки лодок во льдах"
+  },
+  "Height and tilt": {
+    "pl": "Wysokość i przechył",
+    "de": "Höhe und Neigung",
+    "ru": "Высота и наклон"
+  },
+  "Sea level offset": {
+    "pl": "Przesunięcie poziomu morza",
+    "de": "Meeresspiegel-Versatz",
+    "ru": "Смещение уровня моря"
+  },
+  "Floe tilt": {
+    "pl": "Przechył kry",
+    "de": "Schollenneigung",
+    "ru": "Наклон льдин"
+  },
+  "No open water fits sea ice here. Place over the sea or widen the area.": {
+    "pl": "Brak otwartej wody pod krę lodową. Umieść nad morzem lub powiększ obszar.",
+    "de": "Kein offenes Wasser für Meereis. Über dem Meer platzieren oder Bereich vergrößern.",
+    "ru": "Нет открытой воды для льда. Разместите над морем или расширьте область."
+  },
+  "Airfields": {
+    "pl": "Lotniska",
+    "de": "Flugplätze",
+    "ru": "Аэродромы"
+  },
+  "Castles and ruins": {
+    "pl": "Zamki i ruiny",
+    "de": "Burgen und Ruinen",
+    "ru": "Замки и руины"
+  },
+  "Finds flat ground clear of water, settlements and roads for military and civilian airfields, each as a generator you can move or edit.": {
+    "pl": "Znajduje płaski teren z dala od wody, osad i dróg dla lotnisk wojskowych i cywilnych — każde jako osobny generator do edycji.",
+    "de": "Sucht flaches Gelände frei von Wasser, Orten und Straßen für Militär- und Zivilflugplätze als einzeln bearbeitbare Generatoren.",
+    "ru": "Находит ровные места вдали от воды, посёлков и дорог для военных и гражданских аэродромов в виде отдельных генераторов."
+  },
+  "Finds prominent hilltops clear of settlements and airfields for castles and ruins, each as a generator you can move or edit.": {
+    "pl": "Znajduje wybitne wzgórza z dala od osad i lotnisk dla zamków i ruin — każdy jako osobny generator do edycji.",
+    "de": "Sucht markante Hügel frei von Orten und Flugplätzen für Burgen und Ruinen als einzeln bearbeitbare Generatoren.",
+    "ru": "Находит выраженные холмы вдали от посёлков и аэродромов для замков и руин в виде отдельных генераторов."
+  },
+  "Lays Sakhal sea-ice shelves, pack ice with open water leads, and optional navigable bridges off the coast.": {
+    "pl": "Rozkłada przybrzeżny szelf lodowy Sakhalu, pak lodowy z kanałami wodnymi oraz opcjonalne mosty lodowe.",
+    "de": "Legt Sakhal-Küsteneis, Packeis mit Rinnen und optionale begehbare Eisbrücken vor der Küste an.",
+    "ru": "Размещает шельфовый лёд Сахала, паковый лёд с полыньями и опциональные ледовые мосты у берега."
+  },
+  "Military airfields": {
+    "pl": "Lotniska wojskowe",
+    "de": "Militärflugplätze",
+    "ru": "Военные аэродромы"
+  },
+  "Civilian airfields": {
+    "pl": "Lotniska cywilne",
+    "de": "Zivilflugplätze",
+    "ru": "Гражданские аэродромы"
+  },
+  "Military airfield {0}": {
+    "pl": "Lotnisko wojskowe {0}",
+    "de": "Militärflugplatz {0}",
+    "ru": "Военный аэродром {0}"
+  },
+  "Civilian airfield {0}": {
+    "pl": "Lotnisko cywilne {0}",
+    "de": "Zivilflugplatz {0}",
+    "ru": "Гражданский аэродром {0}"
+  },
+  "No ground here is flat and clear enough for an airfield": {
+    "pl": "Brak wystarczająco płaskiego i wolnego terenu pod lotnisko",
+    "de": "Kein ausreichend flaches und freies Gelände für einen Flugplatz",
+    "ru": "Нет достаточно ровного и свободного места для аэродрома"
+  },
+  "Citadels": {
+    "pl": "Cytadele",
+    "de": "Zitadellen",
+    "ru": "Цитадели"
+  },
+  "Keeps": {
+    "pl": "Zamki",
+    "de": "Burgen",
+    "ru": "Замки"
+  },
+  "Hilltop ruins": {
+    "pl": "Ruiny na wzgórzach",
+    "de": "Hügelruinen",
+    "ru": "Руины на холмах"
+  },
+  "Min hill height m": {
+    "pl": "Min. wybitność wzgórza (m)",
+    "de": "Min. Hügelhöhe (m)",
+    "ru": "Мин. высота холма (м)"
+  },
+  "Citadel {0}": {
+    "pl": "Cytadela {0}",
+    "de": "Zitadelle {0}",
+    "ru": "Цитадель {0}"
+  },
+  "Castle {0}": {
+    "pl": "Zamek {0}",
+    "de": "Burg {0}",
+    "ru": "Замок {0}"
+  },
+  "Castle ruin {0}": {
+    "pl": "Ruiny zamku {0}",
+    "de": "Burgruine {0}",
+    "ru": "Руины замка {0}"
+  },
+  "No hilltop here is high enough for a castle": {
+    "pl": "Brak odpowiednio wysokiego wzgórza pod zamek",
+    "de": "Kein ausreichend hoher Hügel für eine Burg",
+    "ru": "Нет достаточно высокого холма для замка"
+  },
+  "Runway": {
+    "pl": "Pas startowy",
+    "de": "Startbahn",
+    "ru": "ВПП"
+  },
+  "Concrete runway": {
+    "pl": "Pas betonowy",
+    "de": "Beton-Startbahn",
+    "ru": "Бетонная ВПП"
+  },
+  "Asphalt runway": {
+    "pl": "Pas asfaltowy",
+    "de": "Asphalt-Startbahn",
+    "ru": "Асфальтовая ВПП"
+  },
+  "A point": {
+    "pl": "Punkt",
+    "de": "Ein Punkt",
+    "ru": "Точка"
+  },
+  "Left side": {
+    "pl": "Lewa strona",
+    "de": "Linke Seite",
+    "ru": "Левая сторона"
+  },
+  "Right side": {
+    "pl": "Prawa strona",
+    "de": "Rechte Seite",
+    "ru": "Правая сторона"
+  },
+  "From line: {0} m · RWY {1}/{2}": {
+    "pl": "Z linii: {0} m · RWY {1}/{2}",
+    "de": "Aus Linie: {0} m · RWY {1}/{2}",
+    "ru": "По линии: {0} м · ВПП {1}/{2}"
+  },
+  "{0}: RWY {1}/{2}, {3} m, {4} objects": {
+    "pl": "{0}: RWY {1}/{2}, {3} m, {4} obiektów",
+    "de": "{0}: RWY {1}/{2}, {3} m, {4} Objekte",
+    "ru": "{0}: ВПП {1}/{2}, {3} м, {4} объектов"
+  },
+  "The line this runway works on is missing or shorter than 40 m": {
+    "pl": "Linia dla tego pasa nie istnieje lub jest krótsza niż 40 m",
+    "de": "Die Linie für diese Startbahn fehlt oder ist kürzer als 40 m",
+    "ru": "Линия для этой ВПП отсутствует или короче 40 м"
+  },
+  "Dense 20 m edge lights": {
+    "pl": "Gęste światła krawędziowe co 20 m",
+    "de": "Dichte Randbefeuerung alle 20 m",
+    "ru": "Частые боковые огни каждые 20 м"
+  },
+  "Taxiway": {
+    "pl": "Droga kołowania",
+    "de": "Rollbahn",
+    "ru": "Рулёжная дорожка"
+  },
+  "Parallel taxiway": {
+    "pl": "Równoległa droga kołowania",
+    "de": "Parallele Rollbahn",
+    "ru": "Параллельная рулёжная дорожка"
+  },
+  "Taxiway side": {
+    "pl": "Strona drogi kołowania",
+    "de": "Seite der Rollbahn",
+    "ru": "Сторона рулёжной дорожки"
+  },
+  "Taxiway offset": {
+    "pl": "Odsunięcie drogi kołowania",
+    "de": "Rollbahn-Abstand",
+    "ru": "Смещение рулёжной дорожки"
+  },
+  "Taxiway width": {
+    "pl": "Szerokość drogi kołowania",
+    "de": "Rollbahnbreite",
+    "ru": "Ширина рулёжной дорожки"
+  },
+  "Taxiway span": {
+    "pl": "Długość drogi kołowania",
+    "de": "Rollbahnlänge",
+    "ru": "Длина рулёжной дорожки"
+  },
+  "Connectors": {
+    "pl": "Łączniki",
+    "de": "Verbindungswege",
+    "ru": "Соединители"
+  },
+  "Paint concrete and grass": {
+    "pl": "Maluj beton i trawę",
+    "de": "Beton und Gras malen",
+    "ru": "Красить бетон и траву"
+  },
+  "Airfield ground (grass)": {
+    "pl": "Podłoże lotniska (trawa)",
+    "de": "Flugplatzboden (Gras)",
+    "ru": "Грунт аэродрома (трава)"
+  },
+  "Paint courtyard ground": {
+    "pl": "Maluj podłoże dziedzińca",
+    "de": "Hofboden malen",
+    "ru": "Красить грунт двора"
+  },
+  "Element prefabs": {
+    "pl": "Prefaby elementów",
+    "de": "Element-Prefabs",
+    "ru": "Префабы элементов"
+  },
+  "Hangars": {
+    "pl": "Hangary",
+    "de": "Hangars",
+    "ru": "Ангары"
+  },
+  "Shelters": {
+    "pl": "Schronohangary",
+    "de": "Flugzeugbunker",
+    "ru": "Укрытия"
+  },
+  "Barracks": {
+    "pl": "Koszary",
+    "de": "Kasernen",
+    "ru": "Казармы"
+  },
+  "Camps and tents": {
+    "pl": "Obozy i namioty",
+    "de": "Lager und Zelte",
+    "ru": "Лагеря и палатки"
+  },
+  "Vehicles and wrecks": {
+    "pl": "Pojazdy i wraki",
+    "de": "Fahrzeuge und Wracks",
+    "ru": "Техника и обломки"
+  },
+  "Airfield details": {
+    "pl": "Detale lotniska",
+    "de": "Flugplatzdetails",
+    "ru": "Детали аэродрома"
+  },
+  "Perimeter fence": {
+    "pl": "Ogrodzenie obwodowe",
+    "de": "Außenumzäunung",
+    "ru": "Периметральное ограждение"
   }
 }

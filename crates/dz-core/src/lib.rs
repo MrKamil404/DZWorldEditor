@@ -4,12 +4,14 @@
 pub const WARN_MARK: &str = "\u{1}warn:";
 
 pub mod analysis;
+pub mod airfield;
 pub mod apart;
 pub mod assets;
 pub mod biomes;
 pub mod build;
 pub mod bulk;
 pub mod camp;
+pub mod castle;
 pub mod check;
 pub mod climate;
 pub mod clutter;
@@ -70,8 +72,10 @@ pub mod real_terrain;
 pub mod repair;
 pub mod road_net;
 pub mod road_plan;
+pub mod runway;
 pub mod satgen;
 pub mod satmod;
+pub mod sea_ice;
 pub mod shapes;
 pub mod sky;
 pub mod stands;
