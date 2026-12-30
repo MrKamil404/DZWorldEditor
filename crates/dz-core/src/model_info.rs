@@ -739,20 +739,27 @@ impl ModelDb {
     pub fn variants(&self, model: &str) -> Vec<ModelVariant> {
         model_variants(&self.root, model)
     }
+    /// All variants of `model` across the scanned [`crate::assets::AssetIndex`] (falling back to
+    /// its own folder on disk when the index is empty). Finds cross-folder variants such as ruins
+    /// (`dz\structures\ruins\ruin_...`), Livonia/Sakhal colour finishes, tree/bush sizes & seasons,
+    /// and vehicle paint/role variants.
+    pub fn variants_in(&self, index: &crate::assets::AssetIndex, model: &str) -> Vec<ModelVariant> {
+        model_variants_in_index(index, &self.root, model)
+    }
 }
 
-/// How a sibling model in the same folder relates to the selected one.
+/// How a sibling model relates to the selected one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VariantKind {
     /// The intact/base piece (shown when the current model is damaged, holed, or a part).
     Intact,
-    /// Damaged copy (`_d`, `d`, `_crashed`, `_damaged`, `_ruins`).
+    /// Damaged or ruined copy (`_d`, `d`, `ruin_...`, `_crashed`, `_damaged`, `_ruins`).
     Damaged,
     /// Copy with a hole or breach (`_hole`).
     Hole,
-    /// Another colour or paint finish (`_yellow`, `_brown`, ...).
+    /// Another colour, paint finish or role (`_yellow`, `_brown`, `_medic`, ...).
     Color,
-    /// Another look or numbered sibling (`_2`, `_s`, `rock_monolith2`, ...).
+    /// Another look, size, season or numbered sibling (`_2`, `_s`, `3fb`, `summer`, `rock_monolith2`, ...).
     Look,
     /// Same wall/fence in another length (`_3` vs `_9`).
     Length,
@@ -760,10 +767,10 @@ pub enum VariantKind {
     Part,
 }
 
-/// One sibling variant of a model found next to it on the work drive.
+/// One sibling variant of a model found on the work drive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelVariant {
-    /// Path spelled in the same folder style as the input model.
+    /// Path spelled in the same folder style as the input model (or normalized WRP path).
     pub path: String,
     pub kind: VariantKind,
     /// Short English label describing how this variant differs (e.g. `"Damaged"`, `"Hole"`, `"9m"`, `"Corner"`).
@@ -772,17 +779,61 @@ pub struct ModelVariant {
 
 const COLOR_TOKENS: &[&str] = &[
     "yellow", "brown", "red", "blue", "green", "white", "grey", "gray", "black", "orange", "pink", "beige", "dark", "light",
+    "medic", "police", "fire", "taxi", "mil", "military", "civ", "civil", "camo", "rust", "rusty", "moss", "snow",
+    "winter", "summer", "autumn", "spring",
 ];
 
 const PART_TOKENS: &[&str] = &[
-    "pole", "corner", "end", "end1", "end2", "endl", "endr", "slope", "open", "opendam", "l", "r", "big", "gate",
+    "pole", "corner", "end", "end1", "end2", "endl", "endr", "slope", "open", "opendam", "l", "r", "big", "gate", "closed",
 ];
 
-const DAMAGE_TOKENS: &[&str] = &["d", "dam", "damaged", "crashed", "ruins", "broken", "destr", "destroyed"];
+const DAMAGE_TOKENS: &[&str] = &["d", "dam", "damaged", "crashed", "ruin", "ruins", "broken", "destr", "destroyed", "burned", "burnt"];
+
+fn is_plant_stem(stem: &str) -> bool {
+    let mut it = stem.split('_');
+    let Some(first) = it.next() else { return false };
+    matches!(first, "t" | "b" | "d" | "c") && it.next().is_some() && it.next().is_some()
+}
+
+fn is_size_or_look_token(tok: &str) -> bool {
+    let d = tok.strip_suffix('m').unwrap_or(tok);
+    if !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    // Single look letter (`_s`, `_a`, `_b`, `_c`).
+    if tok.len() == 1 && tok.as_bytes()[0].is_ascii_alphabetic() {
+        return true;
+    }
+    // Tree/bush size codes like `1f`, `2fb`, `3fc`, `2s`, `2w`.
+    let bytes = tok.as_bytes();
+    if bytes.len() >= 2 && bytes.len() <= 3 && bytes[0].is_ascii_digit() && bytes[1..].iter().all(|b| b.is_ascii_alphabetic()) {
+        return true;
+    }
+    false
+}
 
 /// Splits a lower-case stem (without `.p3d` or `_nolc`) into its canonical family key and the
 /// modifier tokens that distinguish variants within that family.
 fn variant_family(stem: &str) -> (String, Vec<String>) {
+    // Strip leading `ruin_` / `ruins_` prefix so `ruin_house_2w01` joins `house_2w01`.
+    let (stem, is_ruin_prefix) = stem
+        .strip_prefix("ruins_")
+        .or_else(|| stem.strip_prefix("ruin_"))
+        .map_or((stem, false), |s| (s, true));
+
+    // Plants (`t_betulapendula_3f_summer`, `b_prunusspinosa_2s`, `d_fagussylvatica_fallen`):
+    // family is `<kind>_<species>`, everything after is a variant modifier.
+    if is_plant_stem(stem) {
+        let mut parts = stem.split('_');
+        let k = parts.next().unwrap_or("");
+        let sp = parts.next().unwrap_or("");
+        let mut mods: Vec<String> = parts.map(|s| s.to_string()).collect();
+        if is_ruin_prefix {
+            mods.insert(0, "ruins".to_string());
+        }
+        return (format!("{k}_{sp}"), mods);
+    }
+
     let raw: Vec<&str> = stem.split('_').collect();
     if raw.is_empty() {
         return (String::new(), Vec::new());
@@ -790,19 +841,14 @@ fn variant_family(stem: &str) -> (String, Vec<String>) {
     let mut base: Vec<String> = raw.iter().map(|s| (*s).to_string()).collect();
     let mut mods: Vec<String> = Vec::new();
 
-    // Strip known trailing modifier tokens (damage, hole, colour, part, single look letter/number).
+    // Strip known trailing modifier tokens (damage, hole, colour/role, part, size/look).
     while base.len() > 1 {
         let last = base.last().unwrap().as_str();
-        let is_num = {
-            let d = last.strip_suffix('m').unwrap_or(last);
-            !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())
-        };
         let is_mod = last == "hole"
             || DAMAGE_TOKENS.contains(&last)
             || COLOR_TOKENS.contains(&last)
             || PART_TOKENS.contains(&last)
-            || last == "s"
-            || is_num;
+            || is_size_or_look_token(last);
         if is_mod {
             mods.push(base.pop().unwrap());
         } else {
@@ -810,6 +856,9 @@ fn variant_family(stem: &str) -> (String, Vec<String>) {
         }
     }
     mods.reverse();
+    if is_ruin_prefix {
+        mods.insert(0, "ruins".to_string());
+    }
 
     // Handle fused `d` damage suffix on the last base token:
     // e.g. `wall_wood1d` -> `wall_wood1` + `"d"`, `wall_stoned` -> `wall_stone` + `"d"`.
@@ -817,7 +866,6 @@ fn variant_family(stem: &str) -> (String, Vec<String>) {
         if last.len() >= 4 && last.ends_with('d') {
             let without_d = &last[..last.len() - 1];
             let prev_char = without_d.chars().last().unwrap_or(' ');
-            // `wood1d` (digit + 'd') or `stoned` (specifically matches BI's `wall_stoned`).
             if prev_char.is_ascii_digit() || without_d == "stone" {
                 *last = without_d.to_string();
                 mods.insert(0, "d".to_string());
@@ -846,7 +894,12 @@ fn trailing_series_prefix(stem: &str) -> Option<(&str, &str)> {
     }
 }
 
-fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str) -> (VariantKind, String) {
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map(|ch| ch.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default()
+}
+
+fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str, extra_tail: Option<&str>) -> (VariantKind, String) {
     let has = |list: &[String], tok: &str| list.iter().any(|m| m == tok);
     let is_num = |s: &str| {
         let d = s.strip_suffix('m').unwrap_or(s);
@@ -859,7 +912,7 @@ fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str) 
     if cand_mods.iter().any(|m| DAMAGE_TOKENS.contains(&m.as_str())) {
         let label = if has(cand_mods, "crashed") {
             "Crashed".to_string()
-        } else if has(cand_mods, "ruins") {
+        } else if has(cand_mods, "ruins") || has(cand_mods, "ruin") {
             "Ruins".to_string()
         } else if let Some(extra) = cand_mods.iter().find(|m| is_num(m) && !cur_mods.contains(m)) {
             format!("Damaged #{extra}")
@@ -868,10 +921,14 @@ fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str) 
         };
         return (VariantKind::Damaged, label);
     }
+
+    // For plants, show concise size + season (e.g. "2fb", "3f summer").
+    if is_plant_stem(cand_stem) && !cand_mods.is_empty() {
+        return (VariantKind::Look, cand_mods.join(" "));
+    }
+
     if let Some(c) = cand_mods.iter().find(|m| COLOR_TOKENS.contains(&m.as_str())) {
-        let mut chars = c.chars();
-        let cap = chars.next().map(|ch| ch.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default();
-        return (VariantKind::Color, cap);
+        return (VariantKind::Color, capitalize(c));
     }
     if let Some(p) = cand_mods.iter().find(|m| PART_TOKENS.contains(&m.as_str())) {
         let label = match p.as_str() {
@@ -883,12 +940,18 @@ fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str) 
             "slope" => "Slope".to_string(),
             "open" => "Open".to_string(),
             "opendam" => "Open damaged".to_string(),
+            "closed" => "Closed".to_string(),
             "l" => "Left".to_string(),
             "r" => "Right".to_string(),
             "big" => "Big".to_string(),
-            _ => p.clone(),
+            _ => capitalize(p),
         };
         return (VariantKind::Part, label);
+    }
+
+    // Prefix-matched suffix (e.g. `wreck_s1023_medic` where `medic`/custom token follows `wreck_s1023_`).
+    if let Some(tail) = extra_tail.filter(|t| !t.is_empty()) {
+        return (VariantKind::Look, capitalize(&tail.replace('_', " ")));
     }
 
     // If current is damaged/holed/part/coloured and candidate has none of those, candidate is intact.
@@ -924,59 +987,90 @@ fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str) 
     (VariantKind::Look, tail.to_string())
 }
 
-/// Finds all sibling variants of `model` in the same folder on the work drive.
-/// Works bidirectionally (intact ↔ damaged/holed, lengths, colours, looks, poles/corners/ends,
-/// and numbered series like `rock_monolith1..4`). Prefers matching `_nolc` state to avoid duplicates.
-pub fn model_variants(root: &Path, model: &str) -> Vec<ModelVariant> {
-    let (folder, file) = split_model(model);
+/// Core variant matcher operating on an arbitrary iterator of candidate paths.
+fn collect_variants<'a>(model: &str, candidates: impl Iterator<Item = String>) -> Vec<ModelVariant> {
+    let cur_norm = crate::objects::ObjectStore::normalize_path(model);
+    let (_, file) = split_model(model);
     let lower = file.to_ascii_lowercase();
     let Some(raw_stem) = lower.strip_suffix(".p3d") else { return Vec::new() };
     let (cur_stem, cur_nolc) = raw_stem.strip_suffix("_nolc").map_or((raw_stem, false), |s| (s, true));
     let (cur_fam, cur_mods) = variant_family(cur_stem);
     let cur_series = trailing_series_prefix(cur_stem);
+    let cur_in_proxy = crate::assets::in_proxy_folder(&cur_norm);
+    let cur_fam_has_sep = cur_fam.contains('_');
+    let cur_fam_prefix = if cur_fam_has_sep { Some(format!("{cur_fam}_")) } else { None };
+    let cur_unruined = cur_stem.strip_prefix("ruins_").or_else(|| cur_stem.strip_prefix("ruin_")).unwrap_or(cur_stem);
 
-    let Ok(dir) = std::fs::read_dir(root.join(folder.replace('\\', "/"))) else { return Vec::new() };
-    let files: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-
-    // Group candidates by stem without `_nolc` so we can pick the matching `_nolc` version cleanly.
-    let mut by_stem: std::collections::BTreeMap<String, (Option<String>, Option<String>)> = std::collections::BTreeMap::new();
-    for name in files {
-        let l = name.to_ascii_lowercase();
-        let Some(s) = l.strip_suffix(".p3d") else { continue };
-        let (base_s, is_nolc) = s.strip_suffix("_nolc").map_or((s, false), |b| (b, true));
-        if base_s == cur_stem {
+    // Group candidates by `(folder_lower, base_stem)` so we pick the matching `_nolc` version
+    // without dropping cross-folder variants (e.g. Chernarus vs Bliss/Sakhal or `ruins/`).
+    let mut by_key: std::collections::BTreeMap<(String, String), (Option<String>, Option<String>)> = std::collections::BTreeMap::new();
+    for path in candidates {
+        let p_norm = crate::objects::ObjectStore::normalize_path(&path);
+        if p_norm == cur_norm {
             continue;
         }
-        let entry = by_stem.entry(base_s.to_string()).or_insert((None, None));
+        if !cur_in_proxy && crate::assets::in_proxy_folder(&p_norm) {
+            continue;
+        }
+        let (cand_folder, cand_file) = split_model(&path);
+        let l = cand_file.to_ascii_lowercase();
+        let Some(s) = l.strip_suffix(".p3d") else { continue };
+        let (base_s, is_nolc) = s.strip_suffix("_nolc").map_or((s, false), |b| (b, true));
+        // Skip the `_nolc` / normal twin of the exact same model in the same folder.
+        if base_s == cur_stem && cand_folder.replace('/', "\\").eq_ignore_ascii_case(&split_model(model).0.replace('/', "\\")) {
+            continue;
+        }
+        let entry = by_key.entry((cand_folder.to_ascii_lowercase(), base_s.to_string())).or_insert((None, None));
         if is_nolc {
-            entry.1 = Some(name);
+            entry.1 = Some(path);
         } else {
-            entry.0 = Some(name);
+            entry.0 = Some(path);
         }
     }
 
     let mut out: Vec<ModelVariant> = Vec::new();
-    for (cand_stem, (normal, nolc)) in by_stem {
-        let chosen_name = if cur_nolc { nolc.or(normal) } else { normal };
-        let Some(chosen_name) = chosen_name else { continue };
+    for ((cand_folder, cand_stem), (normal, nolc)) in by_key {
+        let chosen_path = if cur_nolc { nolc.or(normal) } else { normal };
+        let Some(chosen_path) = chosen_path else { continue };
 
         let (cand_fam, cand_mods) = variant_family(&cand_stem);
-        let same_family = !cur_fam.is_empty() && cand_fam == cur_fam;
-        let same_series = cur_series.is_some_and(|(p, _)| trailing_series_prefix(&cand_stem).is_some_and(|(cp, _)| cp == p));
+        let cand_unruined = cand_stem.strip_prefix("ruins_").or_else(|| cand_stem.strip_prefix("ruin_")).unwrap_or(&cand_stem);
 
-        if !same_family && !same_series {
+        let same_family = !cur_fam.is_empty() && cand_fam == cur_fam;
+        let prefix_match = !same_family
+            && (cur_fam_prefix.as_deref().is_some_and(|p| cand_unruined.starts_with(p))
+                || (cand_fam.contains('_') && cur_unruined.starts_with(&format!("{cand_fam}_"))));
+        let same_series = !same_family
+            && !prefix_match
+            && cur_series.is_some_and(|(p, _)| trailing_series_prefix(&cand_stem).is_some_and(|(cp, _)| cp == p));
+
+        if !same_family && !prefix_match && !same_series {
             continue;
         }
 
-        let (kind, label) = if same_family {
-            classify_variant(&cur_mods, &cand_mods, &cand_stem)
+        let extra_tail = if prefix_match {
+            cur_fam_prefix.as_deref().and_then(|p| cand_unruined.strip_prefix(p))
+        } else {
+            None
+        };
+
+        let (kind, mut label) = if same_family || prefix_match {
+            classify_variant(&cur_mods, &cand_mods, &cand_stem, extra_tail)
         } else {
             let digits = trailing_series_prefix(&cand_stem).map(|(_, d)| d).unwrap_or("");
             (VariantKind::Look, format!("#{digits}"))
         };
 
+        // If the candidate has the exact same stem from another pack (e.g. `dz\structures_sakhal\...`),
+        // label it by that pack so the user can tell them apart.
+        if cand_stem == cur_stem {
+            if let Some(pack) = cand_folder.split(['\\', '/']).find(|seg| seg.contains('_') || (!seg.is_empty() && *seg != "dz")) {
+                label = capitalize(pack.strip_prefix("structures_").or_else(|| pack.strip_prefix("plants_")).unwrap_or(pack));
+            }
+        }
+
         out.push(ModelVariant {
-            path: format!("{folder}{chosen_name}"),
+            path: chosen_path,
             kind,
             label,
         });
@@ -984,6 +1078,27 @@ pub fn model_variants(root: &Path, model: &str) -> Vec<ModelVariant> {
 
     out.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.label.cmp(&b.label)).then_with(|| a.path.cmp(&b.path)));
     out
+}
+
+/// Finds all sibling variants of `model` in the same folder on the work drive.
+/// Works bidirectionally (intact ↔ damaged/holed, lengths, colours, looks, poles/corners/ends,
+/// and numbered series like `rock_monolith1..4`). Prefers matching `_nolc` state to avoid duplicates.
+pub fn model_variants(root: &Path, model: &str) -> Vec<ModelVariant> {
+    let (folder, _) = split_model(model);
+    let Ok(dir) = std::fs::read_dir(root.join(folder.replace('\\', "/"))) else { return Vec::new() };
+    let files = dir
+        .flatten()
+        .map(|e| format!("{folder}{}", e.file_name().to_string_lossy()));
+    collect_variants(model, files)
+}
+
+/// Finds all variants of `model` across the full [`crate::assets::AssetIndex`] (all folders on the
+/// work drive), falling back to [`model_variants`] in its own folder if the index is empty.
+pub fn model_variants_in_index(index: &crate::assets::AssetIndex, root: &Path, model: &str) -> Vec<ModelVariant> {
+    if index.assets.is_empty() {
+        return model_variants(root, model);
+    }
+    collect_variants(model, index.assets.iter().map(|a| a.path.clone()))
 }
 
 /// The damaged copies of a wall or fence that BI ships next to it, spelled as on the disk. They

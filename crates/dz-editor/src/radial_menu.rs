@@ -144,11 +144,13 @@ pub fn show(
 
     let user_scale = user_scale.clamp(0.7, 1.5);
 
-    // Keep the whole ring inside the viewport with a small margin.
-    let margin = r_out * user_scale + 24.0;
+    // Keep the whole ring and the detail pill below it inside the viewport.
+    let margin_x = r_out * user_scale + 24.0;
+    let margin_top = r_out * user_scale + 24.0;
+    let margin_bottom = (r_out + 44.0) * user_scale;
     let center = pos2(
-        state.center.x.clamp(viewport_rect.left() + margin, (viewport_rect.right() - margin).max(viewport_rect.left() + margin)),
-        state.center.y.clamp(viewport_rect.top() + margin, (viewport_rect.bottom() - margin).max(viewport_rect.top() + margin)),
+        state.center.x.clamp(viewport_rect.left() + margin_x, (viewport_rect.right() - margin_x).max(viewport_rect.left() + margin_x)),
+        state.center.y.clamp(viewport_rect.top() + margin_top, (viewport_rect.bottom() - margin_bottom).max(viewport_rect.top() + margin_top)),
     );
 
     // Lightweight animations: ease-out cubic open + submenu transition.
@@ -603,9 +605,9 @@ fn build_slices(state: &RadialState, thumbs: &mut Thumbnails, shift: bool) -> Ve
             if total_pages > 1 {
                 let next_page = (page + 1) % total_pages;
                 out.push(Slice {
-                    label: t("More"),
+                    label: t("Next page"),
                     detail: Some(tf("Page {0} of {1}", &[&(next_page + 1).to_string(), &total_pages.to_string()])),
-                    icon: SliceIcon::Phosphor(icons::DOTS_THREE_CIRCLE),
+                    icon: SliceIcon::Phosphor(icons::ARROW_RIGHT),
                     enabled: true,
                     has_submenu: true,
                     outcome: SliceOutcome::Enter(RadialSubmenu::Variants { page: next_page }),
@@ -704,9 +706,14 @@ fn draw_ring_sector(
     painter.add(Shape::mesh(mesh));
 
     if stroke.width > 0.0 {
-        let mut border = outer_pts;
-        border.extend(inner_pts.into_iter().rev());
-        painter.add(Shape::closed_line(border, stroke));
+        if (a1_out - a0_out).abs() >= TAU - 1e-3 {
+            painter.circle_stroke(center, r_out, stroke);
+            painter.circle_stroke(center, r_in, stroke);
+        } else {
+            let mut border = outer_pts;
+            border.extend(inner_pts.into_iter().rev());
+            painter.add(Shape::closed_line(border, stroke));
+        }
     }
 }
 

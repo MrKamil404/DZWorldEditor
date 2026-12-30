@@ -7544,7 +7544,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     });
     if app.settings.radial_context_menu {
         if let Some(at) = open_radial_at {
-            let variants = shown_model.as_deref().map(|m| app.db.variants(m)).unwrap_or_default();
+            let variants = shown_model.as_deref().map(|m| app.db.variants_in(&app.assets, m)).unwrap_or_default();
             let now = ctx.input(|i| i.time);
             let target = app.context_ground.or(hover);
             app.radial_menu.open_at(at, now, shown_model.clone(), variants, target, game_pick.clone(), areas, app.place.model.is_some());

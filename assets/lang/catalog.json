@@ -29108,5 +29108,10 @@
     "pl": "Wytnij dziury zamiast przywracać",
     "de": "Stattdessen Löcher schneiden",
     "ru": "Вырезать отверстия"
+  },
+  "Next page": {
+    "pl": "Następna strona",
+    "de": "Nächste Seite",
+    "ru": "След. страница"
   }
 }
