@@ -28964,10 +28964,20 @@
     "de": "Gehmodus verlassen (Esc)",
     "ru": "Выйти из режима ходьбы (Esc)"
   },
-  "{0}: move · Shift: sprint · Ctrl: walk · Mouse: look · Hold Alt: cursor": {
-    "pl": "{0}: ruch · Shift: sprint · Ctrl: chód · Mysz: rozglądanie · Przytrzymaj Alt: kursor",
-    "de": "{0}: Bewegen · Umschalt: Sprinten · Strg: Gehen · Maus: Umsehen · Alt halten: Cursor",
-    "ru": "{0}: движение · Shift: спринт · Ctrl: шаг · Мышь: обзор · Удерживать Alt: курсор"
+  "Focus / zoom": {
+    "pl": "Skupienie / zbliżenie",
+    "de": "Fokus / Zoom",
+    "ru": "Фокус / приближение"
+  },
+  "Hold RMB": {
+    "pl": "Przytrzymaj PPM",
+    "de": "RMB halten",
+    "ru": "Удерживать ПКМ"
+  },
+  "{0}: move · Shift: sprint · Ctrl: walk · Mouse: look · Hold RMB: focus · Hold Alt: cursor": {
+    "pl": "{0}: ruch · Shift: sprint · Ctrl: chód · Mysz: rozglądanie · Przytrzymaj PPM: skupienie · Przytrzymaj Alt: kursor",
+    "de": "{0}: Bewegen · Umschalt: Sprinten · Strg: Gehen · Maus: Umsehen · RMB halten: Fokus · Alt halten: Cursor",
+    "ru": "{0}: движение · Shift: спринт · Ctrl: шаг · Мышь: обзор · Удерживать ПКМ: фокус · Удерживать Alt: курсор"
   },
   "{0}: jump / climb · {1}: crouch · {2}: prone · {3}: door / ladder · {4}: 1PP/3PP · {5}: teleport · Esc: exit": {
     "pl": "{0}: skok / wspinanie · {1}: kucanie · {2}: czołganie · {3}: drzwi / drabina · {4}: 1PP/3PP · {5}: teleport · Esc: wyjście",

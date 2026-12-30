@@ -718,7 +718,9 @@ pub fn panel(ctx: &egui::Context, ui: &mut egui::Ui, keys: &mut KeyMap, capture:
                     matches_query(&t(a.name()), &group_label, &ktxt)
                 })
                 .collect();
-            if group_actions.is_empty() {
+            let walk_focus_match = group == "Walk mode"
+                && matches_query(&t("Focus / zoom"), &group_label, &t("Hold RMB"));
+            if group_actions.is_empty() && !walk_focus_match {
                 continue;
             }
             shown_any = true;
@@ -782,6 +784,27 @@ pub fn panel(ctx: &egui::Context, ui: &mut egui::Ui, keys: &mut KeyMap, capture:
                                         if ui.add(b).clicked() {
                                             *capture = if waiting { None } else { Some(a) };
                                         }
+                                    });
+                                });
+                            });
+                        }
+                        if walk_focus_match {
+                            let bg = if group_actions.len() % 2 == 1 {
+                                theme::pal().row_alt
+                            } else {
+                                Color32::TRANSPARENT
+                            };
+                            fit_frame(ui, egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(8, 3)), |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add(egui::Label::new(RichText::new(t("Focus / zoom")).color(theme::pal().text)).truncate());
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.allocate_exact_size(egui::vec2(22.0, 20.0), egui::Sense::hover());
+                                        let badge = egui::Button::new(RichText::new(t("Hold RMB")).monospace().color(theme::pal().text_dim))
+                                            .fill(theme::pal().field)
+                                            .stroke(Stroke::new(1.0_f32, theme::pal().border))
+                                            .sense(egui::Sense::hover())
+                                            .min_size(egui::vec2(142.0, 22.0));
+                                        ui.add(badge);
                                     });
                                 });
                             });

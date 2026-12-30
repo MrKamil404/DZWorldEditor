@@ -521,7 +521,12 @@ pub struct WalkSession {
     pub cursor_locked: bool,
     /// True when the user temporarily unlocked the cursor by holding Alt.
     alt_unlock: bool,
+    /// Editor camera vertical FOV (radians) captured on entering walk mode, used as the unzoomed base.
+    base_fov: f32,
 }
+
+/// DayZ eye-zoom (focus) full vertical FOV in radians (`DZPLAYER_CAMERA_FOV_EYEZOOM = 0.3926` is half-FOV -> 45 deg).
+const DAYZ_EYEZOOM_FOV_RAD: f32 = 0.3926 * 2.0;
 
 impl WalkSession {
     pub fn start(
@@ -532,6 +537,7 @@ impl WalkSession {
         preset: CharacterPreset,
         lock_cursor: bool,
     ) -> Self {
+        let base_fov = saved_camera.fov;
         Self {
             ctrl: WalkController::spawn(pos, yaw, false),
             rig: CharacterRig::default(),
@@ -543,6 +549,7 @@ impl WalkSession {
             show_help: false,
             cursor_locked: lock_cursor,
             alt_unlock: false,
+            base_fov,
         }
     }
 
@@ -634,12 +641,14 @@ pub fn tick_walk(
     let mut raw_mouse_delta = egui::Vec2::ZERO;
     let mut pointer_delta = egui::Vec2::ZERO;
     let mut alt_held = false;
+    let mut secondary_down = false;
     let mut window_focused = true;
     let typing = ctx.wants_keyboard_input();
 
     ctx.input(|i| {
         window_focused = i.focused;
         alt_held = i.modifiers.alt;
+        secondary_down = i.pointer.secondary_down();
         if i.key_pressed(egui::Key::Escape) {
             exit = true;
         }
@@ -712,13 +721,21 @@ pub fn tick_walk(
         }
     }
 
+    // DayZ-style eye-zoom (focus): hold RMB while looking around to smoothly narrow vertical FOV
+    // toward `DZPLAYER_CAMERA_FOV_EYEZOOM` (45 deg), returning smoothly on release.
+    let zoom_held = walk.cursor_locked && !typing && secondary_down;
+    let target_fov = if zoom_held { walk.base_fov.min(DAYZ_EYEZOOM_FOV_RAD) } else { walk.base_fov };
+    let fov_k = 1.0 - (-12.0 * dt).exp();
+    camera.fov += (target_fov - camera.fov) * fov_k;
+    let zoom_sens = ((camera.fov * 0.5).tan() / (walk.base_fov * 0.5).tan().max(1e-4)).clamp(0.25, 1.0);
+
     if walk.cursor_locked {
         // Direct raw mouse motion while cursor is locked (no mouse button needed).
         let d = if raw_mouse_delta.length_sq() > 0.0 { raw_mouse_delta } else { pointer_delta };
         // Ignore single-frame cursor-warp spikes when grabbing focus.
         if d.x.abs() < 250.0 && d.y.abs() < 250.0 {
-            input.look_delta[0] += d.x * 0.0032;
-            input.look_delta[1] += d.y * 0.0032;
+            input.look_delta[0] += d.x * 0.0032 * zoom_sens;
+            input.look_delta[1] += d.y * 0.0032 * zoom_sens;
         }
     } else if resp.dragged_by(PointerButton::Secondary) || resp.dragged_by(PointerButton::Primary) {
         let d = resp.drag_delta();
@@ -895,7 +912,7 @@ pub fn draw_walk_hud(
             keys.text(Action::WalkBack),
             keys.text(Action::WalkRight),
         );
-        let line1 = tf("{0}: move · Shift: sprint · Ctrl: walk · Mouse: look · Hold Alt: cursor", &[&mv]);
+        let line1 = tf("{0}: move · Shift: sprint · Ctrl: walk · Mouse: look · Hold RMB: focus · Hold Alt: cursor", &[&mv]);
         let line2 = tf(
             "{0}: jump / climb · {1}: crouch · {2}: prone · {3}: door / ladder · {4}: 1PP/3PP · {5}: teleport · Esc: exit",
             &[

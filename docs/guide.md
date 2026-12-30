@@ -63,11 +63,14 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   ground goes by its step, 1 m at first, as Ctrl does while held; the angle step that Ctrl turns
   by; **Ground**, objects that stick to the ground; **Surface**, placing objects on top of other
   objects, `Shift+End`; and **Snap**, objects pulled against the objects next to them, `K`), the
-  **Walk** character button (click to walk on the map near the camera, or drag it onto the viewport
+  **Walk** character button (`Alt+W`; click to walk on the map near the camera, or drag it onto the viewport
   to drop the character at a chosen spot — with DayZ character models and animations, 3PP/1PP
-  under `V`, collisions, jumping, climbing/vaulting over obstacles, ladders, swimming, and opening
-  building doors with `F`), the views (3D, 2D, 3D | 2D) and **Build** and **Play** (whose dropdown
-  also offers **Quick preview** starting at Player start).
+  under `V`, DayZ-style focus zoom by holding the right mouse button, collisions, jumping,
+  climbing/vaulting over obstacles with `Space`, crouching (`C`), prone (`Z`), ladders and opening
+  building doors with `F`, swimming, and teleport to aim with `H`; `Esc` returns to the editor), the views (3D, 2D, 3D | 2D) and **Build** and **Play** (whose dropdown
+  also offers **Quick preview** starting at Player start, `Shift+F5`).
+
+  ![Walk mode with a DayZ character standing by the harbour](screenshots/walk-mode.jpg)
 * **Tools** (left): the settings of the current tab. The panel is named after the tab.
 * **Viewport**: the map in 3D, in 2D, or both side by side, with a thin yellow frame. Right-click in
   the view to open the radial context menu. On a selected object it offers six submenus: **Variants**
@@ -80,6 +83,8 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   empty ground shows the four **Spot** actions directly. Change its size in **Settings > Display >
   Radial menu size**, or switch back to the classic list in **Settings > General > Use radial
   context menu in viewport**.
+
+  ![The radial context menu showing object variants with 3D thumbnails](screenshots/radial-menu.jpg)
 * **Outliner** (right): terrain, mask and satellite modifiers, generators, roads and object
   layers. Click one to select it; the **Details** below it shows and changes what is selected.
   The arrow beside an object layer lists its objects: click one to select it, double-click to move
@@ -92,7 +97,9 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   top. Click a step to go back to it. The later steps are undone but stay in the list, dimmed; click
   one to bring them back up to it. A new change takes the place of the undone ones.
 * **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
-  models of the work drive, the generators, presets and prefabs. Its search takes words in any order
+  models of the work drive, the generators, presets and prefabs, with scope buttons
+  (`All | P:\ | Lib. | Mine`), a DayZ map origin filter (Chernarus, Livonia, Sakhal, Nasdara, Mods)
+  and a Grid / List view switcher. Its search takes words in any order
   and everyday words in any language of the editor (`tree`, `sosna`), and looks through the whole
   drive, or only where a word with a colon says (`in:plants`, `in:templates`, `generator:forest`),
   with suggestions while you type; see [Generators and the Content Browser](generators.md) and its [Search](generators.md#search).
@@ -313,7 +320,10 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
 
 Undo and Redo name what they undo. While you draw a road, line or shape, they take back and
 return its points (or road pieces) one by one; the map changes only once no points are left. **Settings** (Ctrl+,) has the paths of DayZ and DayZ Tools, the
-display and graphics, backups, experimental features, **Shortcuts** and **AI / MCP** (a local server for connecting AI assistants to the running editor; see [AI / MCP](mcp.md)). **Keyboard shortcuts** (Shift+F1)
+display and graphics, backups, **Check and repair object links...** (under **General**; the editor
+also checks links once automatically when opening a project and warns about unhealthy backups),
+experimental features, **Shortcuts** and **AI / MCP** (a local server for connecting AI assistants
+to the running editor; see [AI / MCP](mcp.md)). **Keyboard shortcuts** (Shift+F1)
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
 which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
 a second the editor draws, so the graphics card runs cooler and quieter. **Memory for models** set to
@@ -352,6 +362,8 @@ The colours of the editor are in **Settings > Display**. **Theme** is *Dark* (th
 *Light*, *Midnight*, *Olive*, *Like Windows* (light or dark as Windows is set) or *Own colours*,
 where you choose the **Background** and the **Text colour** and the rest is made from them.
 **Accent colour** (what is chosen or active) is the theme's, the one of Windows, or your own.
+**Corner rounding** (**None**, **Small**, **Medium**, **Large**) adjusts the roundness of buttons,
+fields, cards, windows and sidebars.
 A text or accent colour that could not be seen on the background is made lighter or darker. What
 is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
 
