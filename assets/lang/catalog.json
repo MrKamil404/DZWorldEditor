@@ -29083,5 +29083,30 @@
     "pl": "Naprawiono {0} powiązań modyfikatorów, {1} dróg i {2} generatorów.",
     "de": "{0} Modifikatorverknüpfung(en), {1} Straße(n) und {2} Generator(en) repariert.",
     "ru": "Восстановлено {0} связей модификаторов, {1} дорог и {2} генераторов."
+  },
+  "Show cell grid": {
+    "pl": "Pokaż siatkę kafelków",
+    "de": "Zellengitter anzeigen",
+    "ru": "Показать сетку ячеек"
+  },
+  "Cut holes in the terrain.": {
+    "pl": "Wycina dziury w terenie.",
+    "de": "Schneidet Löcher in das Gelände.",
+    "ru": "Вырезает отверстия в рельефе."
+  },
+  "Restore previously cut terrain hole cells.": {
+    "pl": "Przywraca wcześniej wycięte kafelki dziur w terenie.",
+    "de": "Stellt zuvor ausgeschnittene Geländelöcher wieder her.",
+    "ru": "Восстанавливает ранее вырезанные ячейки отверстий."
+  },
+  "Shows the terrain cell grid while cutting or restoring holes.": {
+    "pl": "Wyświetla siatkę kafelków terenu podczas wycinania lub przywracania dziur.",
+    "de": "Zeigt das Geländezellengitter beim Schneiden oder Wiederherstellen von Löchern an.",
+    "ru": "Показывает сетку ячеек рельефа при вырезании или восстановлении отверстий."
+  },
+  "Cut holes instead": {
+    "pl": "Wytnij dziury zamiast przywracać",
+    "de": "Stattdessen Löcher schneiden",
+    "ru": "Вырезать отверстия"
   }
 }

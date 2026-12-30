@@ -26,7 +26,10 @@ They are the same erosion as the generators, which wear down the whole map or wh
 ![The Holes tool: the holes of the map listed under Ground for a 3D model](screenshots/ground-holes.jpg)
 
 A hole in the terrain needs a model that fills it, such as a cave or the mouth of a tunnel. The
-**Terrain holes** tool helps you make it in Blender:
+**Terrain holes** tool lets you switch between **Cut** (red brush) and **Eraser** (green brush, to
+restore cut hole cells — holding Ctrl still temporarily inverts the active mode), and shows the
+terrain cell grid automatically while active (**Show cell grid**, enabled by default). It also
+helps you make the matching 3D model in Blender:
 
 1. Paint the hole. Under **Ground for a 3D model** the holes of the map are listed; click one to
    choose it and fly there.

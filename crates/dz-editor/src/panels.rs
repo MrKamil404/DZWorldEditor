@@ -2112,11 +2112,43 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(job);
                 });
             }
+            // Cut | Eraser mode plate (matches Place tab's segmented plate style)
+            egui::Frame::new()
+                .fill(pal.plate)
+                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                .corner_radius(egui::CornerRadius::same(theme::round().widget))
+                .inner_margin(egui::Margin::same(2))
+                .show(ui, |ui| {
+                    ui.columns(2, |cols| {
+                        let mode_btn = |ui: &mut egui::Ui, on: bool, icon: &str, label: &str, tip: &str| -> bool {
+                            let (fill, text_col) = if on {
+                                (pal.toggle_on, pal.toggle_on_text)
+                            } else {
+                                (Color32::TRANSPARENT, pal.text_dim)
+                            };
+                            let b = egui::Button::new(RichText::new(icons::with(icon, label)).color(text_col))
+                                .fill(fill)
+                                .stroke(egui::Stroke::NONE)
+                                .corner_radius(egui::CornerRadius::same(theme::round().widget.saturating_sub(1)))
+                                .min_size(vec2(ui.available_width(), 24.0));
+                            ui.add(b).on_hover_text(tip).clicked()
+                        };
+                        if mode_btn(&mut cols[0], !app.hole_erase, icons::GRID_FOUR, &t("Cut"), &t("Cut holes in the terrain.")) {
+                            app.hole_erase = false;
+                        }
+                        if mode_btn(&mut cols[1], app.hole_erase, icons::ERASER, &t("Eraser"), &t("Restore previously cut terrain hole cells.")) {
+                            app.hole_erase = true;
+                        }
+                    });
+                });
             theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.hole_radius, 0.5..=100.0).logarithmic(true).suffix(" m"))
                 .on_hover_text(t("Objects under the terrain need the underground flag, and holes cost performance."));
+            theme::check_row(ui, &mut app.hole_show_grid, &t("Show cell grid"))
+                .on_hover_text(t("Shows the terrain cell grid while cutting or restoring holes."));
         });
         crate::ground_ui::panel(app, ui);
-        shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove the holes"), false, false, false));
+        let hint_text = if app.hole_erase { "Cut holes instead" } else { "Remove the holes" };
+        shortcuts(ui, |ui| brush_hints(app, ui, Some(hint_text), false, false, false));
         return;
     }
 

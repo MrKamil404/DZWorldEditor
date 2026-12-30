@@ -829,6 +829,10 @@ pub struct App {
     /// The selection last checked for loose road pieces: (revision, size).
     pub road_guard: (u64, usize),
     pub hole_tool: bool,
+    /// When true, the Holes tool restores cut hole cells instead of cutting new ones.
+    pub hole_erase: bool,
+    /// Show the terrain cell grid while using the Holes tool (enabled by default).
+    pub hole_show_grid: bool,
     pub hole_radius: f32,
     /// State before the hole stroke in progress, for undo.
     pub hole_before: Option<dz_core::holes::Holes>,
@@ -1142,7 +1146,7 @@ impl App {
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,
             mode: Mode::Select, gizmo: Gizmo::Move, gizmo_local: false, view_mode: ViewMode::Perspective,
             shading3: Shading::Lit, shading2: Shading::Lit, show_objects: true, show_grass: true, show_proxies: true, proxies: Default::default(), show_shadows: true, surface_catalog, step_sounds, surface_edit: None, material_edit: None, last_click: None, clutter_layers: Vec::new(), clutter_models: Vec::new(), show_water: true, show_lines: true, show_road_markers: true, show_modifier_markers: true,
-            show_land_grid: false, show_tile_grid: false, show_contours: false, synthetic_modifiers: Default::default(), view_hovered: false, view_hovered_last: false, brushes: crate::brushes::load_all(), contour_interval: 10.0, camera_under: false, select_whole: true, whole: None, road_guard: (u64::MAX, 0), hole_tool: false, hole_radius: 2.0, hole_before: None, holes_seen: 0, ground_parts: Default::default(), bottom: BottomTab::Content,
+            show_land_grid: false, show_tile_grid: false, show_contours: false, synthetic_modifiers: Default::default(), view_hovered: false, view_hovered_last: false, brushes: crate::brushes::load_all(), contour_interval: 10.0, camera_under: false, select_whole: true, whole: None, road_guard: (u64::MAX, 0), hole_tool: false, hole_erase: false, hole_show_grid: true, hole_radius: 2.0, hole_before: None, holes_seen: 0, ground_parts: Default::default(), bottom: BottomTab::Content,
             sculpt: SculptSettings { tool: SculptTool::Raise, radius: 60.0, falloff: 0.6, strength: 10.0, shape: Default::default(), noise: 0.0, picture: None, spray: false, spray_density: 0.08, height: None, erode: 0.3, deposit: 0.3, talus: 35.0, resize_size: 2048, resize_smooth: true, resize_confirm: false, level_by: 10.0 },
             ground: Default::default(),
             paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, tile_debug: false, tile_debug_cache: None, layer_search_open: false, layer_search: String::new(), conditions_open: false },

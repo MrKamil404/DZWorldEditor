@@ -3099,7 +3099,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
         Mode::Landscape if app.hole_tool => {
             if primary_down && resp.contains_pointer() {
                 if let Some(h) = hit {
-                    paint_holes(app, h[0], h[2], invert);
+                    paint_holes(app, h[0], h[2], app.hole_erase ^ invert);
                     ctx.request_repaint();
                 }
             } else if let Some(before) = app.hole_before.take() {
@@ -5550,7 +5550,11 @@ fn frame_lighting(app: &App) -> render::LightGpu {
 fn brush_of(app: &App, hit: Option<V3>) -> Option<BrushView> {
     let h = hit?;
     match app.mode {
-        Mode::Landscape if app.hole_tool || app.ground_locked() => Some(BrushView { x: h[0], z: h[2], radius: app.hole_radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 1 }),
+        Mode::Landscape if app.hole_tool || app.ground_locked() => {
+            let erase = app.hole_erase ^ app.settings.keys.held(Hold::Invert, app.modifiers_now);
+            let color = if erase { [0.25, 0.85, 0.45] } else { [1.0, 0.3, 0.3] };
+            Some(BrushView { x: h[0], z: h[2], radius: app.hole_radius, falloff: 0.0, color, shape: 1 })
+        }
         Mode::Landscape => Some(BrushView { x: h[0], z: h[2], radius: app.sculpt.radius, falloff: if app.sculpt.picture.is_some() { 0.0 } else { app.sculpt.falloff }, color: [0.25, 0.65, 1.0], shape: if app.sculpt.picture.is_some() { 1 } else { app.sculpt.shape as i32 } }),
         Mode::Place if app.place.eraser.on => Some(BrushView { x: h[0], z: h[2], radius: app.place.eraser.radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 0 }),
         Mode::Select if app.settings.select_brush => Some(BrushView { x: h[0], z: h[2], radius: app.settings.select_brush_radius, falloff: 0.0, color: [0.35, 0.7, 1.0], shape: 0 }),
@@ -7318,7 +7322,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let (surface_range, show_water, sea_waves, map_config) = frame_map_config(app, &resolved, top);
     let land_grid = if top && app.settings.top_config_grid {
         resolved.grid_step_for_mpp(v.mpp)
-    } else if app.show_land_grid {
+    } else if app.show_land_grid || (!walking && app.mode == Mode::Landscape && app.hole_tool && app.hole_show_grid) {
         meta.land_cell()
     } else {
         0.0
