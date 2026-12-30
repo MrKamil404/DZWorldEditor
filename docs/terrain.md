@@ -25,6 +25,8 @@ They are the same erosion as the generators, which wear down the whole map or wh
 
 ![The Holes tool: the holes of the map listed under Ground for a 3D model](screenshots/ground-holes.jpg)
 
+![The Holes tool with Cut holes and Eraser modes and the single-cell terrain grid](screenshots/holes-grid.jpg)
+
 A hole in the terrain needs a model that fills it, such as a cave or the mouth of a tunnel. The
 **Terrain holes** tool lets you switch between **Cut** (red brush) and **Eraser** (green brush, to
 restore cut hole cells — holding Ctrl still temporarily inverts the active mode), and shows the

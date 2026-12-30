@@ -73,6 +73,9 @@ in **Edit > Keyboard shortcuts** (Shift+F1), and the list shows your own keys.
 | Place on top of objects | Shift+End | New objects land on roofs and floors, not only on the ground. |
 | Snap to objects | K | Moved objects snap to the objects next to them. |
 | Snap by corners or by faces | Shift+K | Chooses how they snap. |
+| Snap from base point | Shift+B | Pick a vertex or edge midpoint on the selection and place it on a 3D target. |
+| Walk on the map | Alt+W | Drops a DayZ character near the camera to walk around the map. |
+| Quick preview | Shift+F5 | Starts walking on the map at the Player start point. |
 
 ### View
 
@@ -89,7 +92,9 @@ in **Edit > Keyboard shortcuts** (Shift+F1), and the list shows your own keys.
 
 Some keys are not in the list, because they need the mouse pointer over the map or are held down:
 the brush size and strength (`[` `]`, Shift+`[` `]`), copying to the cursor (C, V), flying the
-camera, and laying road pieces.
+camera, and laying road pieces. While walking on the map, `WASD` moves, `Shift` sprints, `Space`
+jumps or climbs, `C` crouches, `Z` goes prone, `F` opens doors or uses ladders, `V` switches
+1PP / 3PP, `H` teleports to your aim, and `Esc` returns to the editor.
 
 ## Commands of the menus
 

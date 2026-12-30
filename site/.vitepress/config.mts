@@ -11,19 +11,20 @@ const DEFAULT_DESC = 'A complete DayZ map editor in one program. Shape terrain, 
 
 const pageDescriptions: Record<string, string> = {
   'index.md': DEFAULT_DESC,
-  'guide.md': 'Complete guide to DZ World Editor: interface layout, 3D and 2D views, tools, map config, map check, and one-click PBO build and play.',
+  'guide.md': 'Complete guide to DZ World Editor: interface layout, 3D and 2D views, Walk mode, DayZ HDR lighting, tools, map config, map check, and one-click PBO build and play.',
   'real-places.md': 'Generate a playable DayZ map from any real place on Earth using satellite orthophotos, elevation data, and OpenStreetMap — no API key needed.',
   'commands.md': 'Every command of the All commands list (F1): menu and keyboard commands with their keys, object layers, surfaces, forest presets, saved views, places, models, and every N-th object of a selection.',
-  'objects.md': 'Place, find, snap objects to each other, rotate, scale, and brush DayZ models from your P:\\ drive, paint forests with the Forest brush, build prefabs, and lay rows of walls and fences.',
-  'terrain.md': 'Non-destructive DayZ terrain sculpting: brushes, terrain holes, procedural heightmaps, hydraulic and thermal erosion, terraces, and terrain stamps.',
+  'objects.md': 'Place, find, 3D-snap objects with presets and smart guides, rotate, scale, and brush DayZ models from your P:\\ drive, paint forests with the Forest brush, build prefabs, and lay rows of walls and fences.',
+  'terrain.md': 'Non-destructive DayZ terrain sculpting: brushes, terrain holes with eraser and cell grid, procedural heightmaps, hydraulic and thermal erosion, terraces, and terrain stamps.',
   'surfaces.md': 'Paint DayZ surface masks within per-tile engine limits, derive masks from satellite imagery, and configure custom CfgSurfaces and layer materials.',
   'roads.md': 'Build DayZ roads and railways from vanilla Chernarus, Livonia, Sakhal, and Takistan parts with embankments, bridges, crossroads, and roundabouts, or generate roads with junctions at any angle.',
   'model-kits.md': 'Model your own DayZ bridge, tunnel, and railway track kits in Blender or any 3D program: units, road ends, collision, LODs, PBR textures, and sample files. Make place-name signs with your own textures.',
   'shapes.md': 'Draw and import polygons, polylines, points, and Terrain Builder compatible key points to drive generators and surface masks. Put signs with the names of cities and villages at their roads.',
   'satellite.md': 'Bake objects, roads, decals, and realistic water with depth shading and shoreline foam into the DayZ satellite image, plus clone brush tools.',
-  'generators.md': 'Use built-in procedural generators for biomes, forests, rivers, lakes, fields, villages, towns and cities, fences, and power lines, and share .dzwelib packages.',
+  'generators.md': 'Use built-in procedural generators for biomes, forests, rivers, lakes, fields, villages, towns, cities, military bases, summer camps, fences, and power lines, and share .dzwelib packages.',
   'team-work.md': 'Collaborate on a DayZ map with a team using visual diff previews, object ownership, and ordered patch merges through a shared folder.',
   'mission-editor.md': 'Edit DayZ server mission Central Economy files (types.xml, events.xml, spawns) and 3D loot points for mapgroupproto.xml directly on the map.',
+  'mcp.md': 'Connect AI assistants (Claude, Cursor, Antigravity, VS Code) to the running DZ World Editor over the Model Context Protocol (MCP) with 85 live tools.',
   'changelog.md': 'Release history and changelog for DZ World Editor — new features, improvements, and bug fixes for DayZ map creators.',
 }
 
@@ -184,6 +185,7 @@ export default defineConfig({
         items: [
           { text: 'Team Work', link: '/team-work' },
           { text: 'Mission Editor', link: '/mission-editor' },
+          { text: 'AI / MCP Server', link: '/mcp' },
         ],
       },
       {

@@ -173,6 +173,8 @@ individual targets (**Vertices and corners**, **Edges and midpoints**, **Faces a
 
 ![A wall turned flat against the next one by Snap in Faces mode; the side it lies against in red](screenshots/snap.jpg)
 
+![The Snap menu opened from the magnet pill in the toolbar](screenshots/snap-menu.jpg)
+
 **Object eraser** takes objects off the map with a brush. **Erase objects** (or Shift+Delete from any
 tab) turns it on, and while it is on the button erases objects instead of placing them. **Share taken
 away** below 100 % thins the objects out, **Only the model under the brush** takes away only the
