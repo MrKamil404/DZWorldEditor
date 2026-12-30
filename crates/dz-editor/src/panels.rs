@@ -2133,7 +2133,7 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
                                 .min_size(vec2(ui.available_width(), 24.0));
                             ui.add(b).on_hover_text(tip).clicked()
                         };
-                        if mode_btn(&mut cols[0], !app.hole_erase, icons::GRID_FOUR, &t("Cut"), &t("Cut holes in the terrain.")) {
+                        if mode_btn(&mut cols[0], !app.hole_erase, icons::GRID_FOUR, &t("Cut holes"), &t("Cut holes in the terrain.")) {
                             app.hole_erase = false;
                         }
                         if mode_btn(&mut cols[1], app.hole_erase, icons::ERASER, &t("Eraser"), &t("Restore previously cut terrain hole cells.")) {

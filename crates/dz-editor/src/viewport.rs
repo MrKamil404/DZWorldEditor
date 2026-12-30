@@ -7322,8 +7322,13 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let (surface_range, show_water, sea_waves, map_config) = frame_map_config(app, &resolved, top);
     let land_grid = if top && app.settings.top_config_grid {
         resolved.grid_step_for_mpp(v.mpp)
-    } else if app.show_land_grid || (!walking && app.mode == Mode::Landscape && app.hole_tool && app.hole_show_grid) {
+    } else if app.show_land_grid {
         meta.land_cell()
+    } else {
+        0.0
+    };
+    let hole_grid = if !walking && app.mode == Mode::Landscape && app.hole_tool && app.hole_show_grid {
+        doc.world.height.cell
     } else {
         0.0
     };
@@ -7335,7 +7340,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         shading: if top { app.shading2 } else { app.shading3 }.drawn(),
         wireframe: !top && app.shading3 == Shading::Wireframe,
         brush: if picture.is_some() { None } else { brush_of(app, hover) },
-        grid: if picture.is_some() { [0.0; 3] } else { [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }] },
+        grid: if picture.is_some() { [0.0; 4] } else { [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }, hole_grid] },
         sea: meta.sea_level,
         height_range: doc.height_range,
         objects,
@@ -8086,7 +8091,7 @@ fn minimap(app: &mut App, ui: &mut egui::Ui, view: Rect) {
             shading: app.shading2.drawn(),
             wireframe: false,
             brush: None,
-            grid: [0.0; 3],
+            grid: [0.0; 4],
             sea: meta.sea_level,
             height_range: doc.height_range,
             objects,

@@ -861,6 +861,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let q_dy = dpdy(q);
     let grid_x_fw = fwidth(v_world.xz / max(u.grid.x, 1e-4));
     let grid_y_fw = fwidth(v_world.xz / max(u.grid.y, 1e-4));
+    let grid_w_fw = fwidth(v_world.xz / max(u.grid.w, 1e-4));
     let contour_l = v_world.y / max(u.grid.z, 1e-4);
     let contour_fw = fwidth(contour_l);
     let contour_m_fw = fwidth(contour_l / 5.0);
@@ -1114,6 +1115,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(col, lin(vec3<f32>(0.2, 0.1, 0.05)), (1.0 - clamp(g, 0.0, 1.0)) * 0.45 * (1.0 - smoothstep(0.15, 0.5, contour_fw)));
         let major = abs(fract(contour_l / 5.0 - 0.5) - 0.5) / max(contour_m_fw, 1e-5);
         col = mix(col, lin(vec3<f32>(0.16, 0.07, 0.03)), (1.0 - clamp(major * 0.6, 0.0, 1.0)) * 0.6 * (1.0 - smoothstep(0.15, 0.5, contour_m_fw)));
+    }
+    if (u.grid.w > 0.0) {
+        let fw = max(grid_w_fw, vec2<f32>(1e-5));
+        let d = abs(fract(v_world.xz / u.grid.w - 0.5) - 0.5) / fw;
+        let dmin = min(d.x, d.y);
+        let density = max(fw.x, fw.y);
+        let fade = 1.0 - smoothstep(0.08, 0.22, density);
+        let outer = 1.0 - smoothstep(0.8, 1.8, dmin);
+        let core = 1.0 - smoothstep(0.25, 1.05, dmin);
+        col = mix(col, lin(vec3<f32>(0.04, 0.06, 0.08)), outer * 0.45 * fade);
+        col = mix(col, lin(vec3<f32>(0.92, 0.96, 1.0)), core * 0.80 * fade);
     }
     if (u.brush.z > 0.0) {
         let px = max(brush_px, 1e-5);

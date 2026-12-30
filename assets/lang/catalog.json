@@ -29089,6 +29089,11 @@
     "de": "Zellengitter anzeigen",
     "ru": "Показать сетку ячеек"
   },
+  "Cut holes": {
+    "pl": "Wytnij",
+    "de": "Ausschneiden",
+    "ru": "Вырезать"
+  },
   "Cut holes in the terrain.": {
     "pl": "Wycina dziury w terenie.",
     "de": "Schneidet Löcher in das Gelände.",

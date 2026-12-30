@@ -416,7 +416,8 @@ pub struct Frame {
     pub shading: Shading,
     pub wireframe: bool,
     pub brush: Option<BrushView>,
-    pub grid: [f32; 3],
+    /// `[land_grid, tile_grid, contours, hole_cell_grid]` in metres (0 disables).
+    pub grid: [f32; 4],
     pub sea: f32,
     pub height_range: [f32; 2],
     pub objects: ObjectDraw,

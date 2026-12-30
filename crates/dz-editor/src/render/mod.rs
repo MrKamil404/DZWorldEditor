@@ -2325,7 +2325,7 @@ impl Renderer {
             detail_rect: gpu.detail_rect,
             brush: brush_vec,
             brush_color: brush_col,
-            grid: [f.grid[0], f.grid[1], f.grid[2], 0.0],
+            grid: f.grid,
             height_sea: [f.height_range[0], f.height_range[1], f.sea, f.tide],
             params0: [f.sea_waves, f.time, l.exposure, 0.0],
             params1: [f.surface_range, mc.full_detail_dist, f.parallax, f.blend_sharp],
