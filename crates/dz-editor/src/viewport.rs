@@ -7339,7 +7339,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         ranges,
         shading: if top { app.shading2 } else { app.shading3 }.drawn(),
         wireframe: !top && app.shading3 == Shading::Wireframe,
-        brush: if picture.is_some() { None } else { brush_of(app, hover) },
+        brush: if picture.is_some() || walking || app.walk_drop_drag { None } else { brush_of(app, hover) },
         grid: if picture.is_some() { [0.0; 4] } else { [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }, hole_grid] },
         sea: meta.sea_level,
         height_range: doc.height_range,
