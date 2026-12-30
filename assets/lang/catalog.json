@@ -29888,5 +29888,15 @@
     "pl": "Ogrodzenie obwodowe",
     "de": "Außenumzäunung",
     "ru": "Периметральное ограждение"
+  },
+  "Starting terrain surface textures and materials from this vanilla map. You can add or change layers later.": {
+    "pl": "Startowe tekstury i materiały warstw terenu z tej mapy gry. Później możesz dodać lub zmienić warstwy.",
+    "de": "Start-Oberflächentexturen und -Materialien dieser Vanilla-Karte. Ebenen können später hinzugefügt oder geändert werden.",
+    "ru": "Начальные текстуры и материалы слоёв поверхности с этой ванильной карты. Позже слои можно добавить или изменить."
+  },
+  "Base world class (CfgWorlds) this map inherits weather, lighting, sounds, and Central Economy defaults from.": {
+    "pl": "Bazowa klasa świata (CfgWorlds), po której ta mapa dziedziczy pogodę, oświetlenie, dźwięki i domyślne ustawienia Central Economy.",
+    "de": "Basis-Weltklasse (CfgWorlds), von der diese Karte Wetter, Beleuchtung, Sounds und Central-Economy-Standardwerte erbt.",
+    "ru": "Базовый класс мира (CfgWorlds), от которого эта карта наследует погоду, освещение, звуки и настройки Central Economy."
   }
 }

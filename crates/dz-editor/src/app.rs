@@ -412,6 +412,8 @@ pub struct NewProject {
     /// Made from a real place instead of flat ground.
     pub real: bool,
     pub place: Box<crate::real_terrain_ui::RealPlace>,
+    pub layers_preset: dz_core::world::VanillaMap,
+    pub config_preset: dz_core::world::VanillaMap,
 }
 
 impl NewProject {
@@ -2929,9 +2931,9 @@ impl App {
     }
 
     pub fn create_project(&mut self, p: &NewProject) {
-        let ((n, cell), name, base, dir) = (SIZE_PRESETS[p.preset], p.name.clone(), p.base, p.dir());
+        let ((n, cell), name, base, dir, layers_preset, config_preset) = (SIZE_PRESETS[p.preset], p.name.clone(), p.base, p.dir(), p.layers_preset, p.config_preset);
         self.leave_project(move |app| {
-            let world = World::new(WorldMeta::new(&name, n, cell), base);
+            let world = World::new_with_presets(WorldMeta::new(&name, n, cell), base, layers_preset, config_preset);
             if let Some(d) = &dir {
                 if let Err(e) = project::save(&world, d, SaveParts::ALL) {
                     app.error(format!("{e:#}"));

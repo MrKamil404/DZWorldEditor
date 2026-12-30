@@ -153,6 +153,95 @@ impl BaseWorld {
     }
 }
 
+/// Official DayZ maps whose surface layers and world config (`CfgWorlds`) can be used as a
+/// starting preset when creating a new project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum VanillaMap {
+    #[default]
+    Livonia,
+    ChernarusPlus,
+    Sakhal,
+    Nasdara,
+}
+
+impl VanillaMap {
+    pub const ALL: [VanillaMap; 4] = [VanillaMap::Livonia, VanillaMap::ChernarusPlus, VanillaMap::Sakhal, VanillaMap::Nasdara];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            VanillaMap::Livonia => "Enoch (Livonia)",
+            VanillaMap::ChernarusPlus => "ChernarusPlus",
+            VanillaMap::Sakhal => "Sakhal",
+            VanillaMap::Nasdara => "Nasdara (Takistan)",
+        }
+    }
+
+    pub fn base_world(self) -> BaseWorld {
+        match self {
+            VanillaMap::Livonia => BaseWorld::Enoch,
+            VanillaMap::ChernarusPlus => BaseWorld::ChernarusPlus,
+            VanillaMap::Sakhal => BaseWorld::sakhal(),
+            VanillaMap::Nasdara => BaseWorld::nasdara(),
+        }
+    }
+
+    /// Starting terrain surface layers from this vanilla map (`P:\DZ\surfaces*\data\terrain\`).
+    pub fn layers(self) -> Vec<SurfaceLayer> {
+        let l = |dir: &str, name: &str, tex: &str, color: [u8; 3]| SurfaceLayer {
+            name: name.into(),
+            texture: format!("dz\\{dir}\\data\\terrain\\{tex}_ca.paa"),
+            material: format!("dz\\{dir}\\data\\terrain\\{tex}.rvmat"),
+            color,
+        };
+        match self {
+            VanillaMap::Livonia => vec![
+                l("surfaces_bliss", "grass1", "en_grass1", [108, 142, 66]),
+                l("surfaces_bliss", "grass2", "en_grass2", [136, 156, 74]),
+                l("surfaces_bliss", "forest_dec", "en_forest_dec", [70, 88, 44]),
+                l("surfaces_bliss", "forest_con", "en_forest_con", [52, 66, 40]),
+                l("surfaces_bliss", "soil", "en_soil", [120, 96, 70]),
+                l("surfaces_bliss", "stubble", "en_stubble", [176, 160, 104]),
+                l("surfaces_bliss", "stones", "en_stones", [140, 138, 132]),
+                l("surfaces_bliss", "tarmac_old", "en_tarmac_old", [84, 84, 86]),
+            ],
+            VanillaMap::ChernarusPlus => vec![
+                l("surfaces", "cp_grass", "cp_grass", [84, 102, 52]),
+                l("surfaces", "cp_grass_tall", "cp_grass_tall", [118, 136, 64]),
+                l("surfaces", "cp_broadleaf_dense1", "cp_broadleaf_dense1", [62, 76, 40]),
+                l("surfaces", "cp_conifer_common1", "cp_conifer_common1", [48, 62, 36]),
+                l("surfaces", "cp_conifer_moss1", "cp_conifer_moss1", [58, 72, 42]),
+                l("surfaces", "cp_dirt", "cp_dirt", [112, 92, 66]),
+                l("surfaces", "cp_gravel", "cp_gravel", [124, 114, 96]),
+                l("surfaces", "cp_rock", "cp_rock", [112, 108, 98]),
+                l("surfaces", "cp_concrete1", "cp_concrete1", [118, 114, 106]),
+            ],
+            VanillaMap::Sakhal => vec![
+                l("surfaces_sakhal", "sakhal_grass_green", "sakhal_grass_green", [84, 102, 52]),
+                l("surfaces_sakhal", "sakhal_grass_brown", "sakhal_grass_brown", [112, 98, 64]),
+                l("surfaces_sakhal", "sakhal_forest_birch", "sakhal_forest_birch", [62, 76, 40]),
+                l("surfaces_sakhal", "sakhal_forest_spruce", "sakhal_forest_spruce", [48, 62, 36]),
+                l("surfaces_sakhal", "sakhal_snow", "sakhal_snow", [222, 226, 232]),
+                l("surfaces_sakhal", "sakhal_snow_forest", "sakhal_snow_forest", [176, 184, 188]),
+                l("surfaces_sakhal", "sakhal_beach", "sakhal_beach", [140, 128, 104]),
+                l("surfaces_sakhal", "sakhal_gravel", "sakhal_gravel", [124, 114, 96]),
+                l("surfaces_sakhal", "sakhal_volcanic_red", "sakhal_volcanic_red", [94, 78, 66]),
+                l("surfaces_sakhal", "sakhal_concrete", "sakhal_concrete", [118, 114, 106]),
+            ],
+            VanillaMap::Nasdara => vec![
+                l("surfaces_takistan", "nasdara_desert", "nasdara_desert", [160, 138, 100]),
+                l("surfaces_takistan", "nasdara_grass_dry", "nasdara_grass_dry", [128, 122, 72]),
+                l("surfaces_takistan", "nasdara_grass_green", "nasdara_grass_green", [84, 102, 52]),
+                l("surfaces_takistan", "nasdara_forest_pine", "nasdara_forest_pine", [48, 62, 36]),
+                l("surfaces_takistan", "nasdara_soil", "nasdara_soil", [112, 92, 66]),
+                l("surfaces_takistan", "nasdara_sand", "nasdara_sand", [172, 156, 118]),
+                l("surfaces_takistan", "nasdara_desert_gravel", "nasdara_desert_gravel", [124, 114, 96]),
+                l("surfaces_takistan", "nasdara_stony", "nasdara_stony", [112, 108, 98]),
+                l("surfaces_takistan", "nasdara_asphalt", "nasdara_asphalt", [62, 62, 60]),
+            ],
+        }
+    }
+}
+
 /// Settings of the world config (CfgWorlds) of the map.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -1674,22 +1763,7 @@ pub struct World {
 }
 
 pub fn default_layers() -> Vec<SurfaceLayer> {
-    let l = |name: &str, tex: &str, color: [u8; 3]| SurfaceLayer {
-        name: name.into(),
-        texture: format!("dz\\surfaces_bliss\\data\\terrain\\{tex}_ca.paa"),
-        material: format!("dz\\surfaces_bliss\\data\\terrain\\{tex}.rvmat"),
-        color,
-    };
-    vec![
-        l("grass1", "en_grass1", [108, 142, 66]),
-        l("grass2", "en_grass2", [136, 156, 74]),
-        l("forest_dec", "en_forest_dec", [70, 88, 44]),
-        l("forest_con", "en_forest_con", [52, 66, 40]),
-        l("soil", "en_soil", [120, 96, 70]),
-        l("stubble", "en_stubble", [176, 160, 104]),
-        l("stones", "en_stones", [140, 138, 132]),
-        l("tarmac_old", "en_tarmac_old", [84, 84, 86]),
-    ]
+    VanillaMap::Livonia.layers()
 }
 
 impl World {
@@ -1816,6 +1890,13 @@ impl World {
             authors: None, team_me: String::new(), team_unlocked: Default::default(),
             next_modifier: 1,
         }
+    }
+    /// Creates a new flat world using the chosen vanilla presets for surface layers and map config.
+    pub fn new_with_presets(mut meta: WorldMeta, base_height: f32, layers_preset: VanillaMap, config_preset: VanillaMap) -> Self {
+        meta.config.base = config_preset.base_world();
+        let mut w = Self::new(meta, base_height);
+        w.layers = layers_preset.layers();
+        w
     }
     pub fn from_parts(meta: WorldMeta, base: Heightmap, mask: MaskMap, layers: Vec<SurfaceLayer>, satellite: Option<RgbImage>, objects: ObjectStore, modifiers: Vec<TerrainModifier>) -> Self {
         let next_modifier = modifiers.iter().map(|m| m.id).max().unwrap_or(0) + 1;
@@ -2576,6 +2657,23 @@ mod tests {
         assert_eq!(w.height.cols, 256);
         assert!((w.height.sample(400.0, 400.0) - 75.0).abs() < 1e-3);
         assert!(w.is_hole(81.0, 89.0) && w.is_hole(87.0, 95.0) && !w.is_hole(79.0, 89.0));
+    }
+    #[test]
+    fn vanilla_map_presets_have_valid_layers_and_configs() {
+        for m in VanillaMap::ALL {
+            let layers = m.layers();
+            assert!(!layers.is_empty(), "{m:?}");
+            let mut colors = std::collections::HashSet::new();
+            for l in &layers {
+                assert!(l.texture.ends_with("_ca.paa"), "{m:?}: {}", l.texture);
+                assert!(l.material.ends_with(".rvmat"), "{m:?}: {}", l.material);
+                assert!(colors.insert(l.color), "duplicate colour in {m:?}");
+            }
+            let w = World::new_with_presets(WorldMeta::new("Test", 128, 8.0), 10.0, m, m);
+            assert_eq!(w.layers.len(), layers.len());
+            assert_eq!(w.meta.config.base, m.base_world());
+        }
+        assert_eq!(VanillaMap::Livonia.layers(), default_layers());
     }
 }
 

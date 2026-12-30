@@ -14,7 +14,7 @@ use dz_core::world::{ModMode, ModShape};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText};
 
 pub fn new_project_dialog(settings: &crate::settings::Settings) -> Dialog {
-    let mut p = NewProject { name: "NewMap".into(), preset: 4, base: 60.0, folder: settings.projects_dir().display().to_string(), real: false, place: Default::default() };
+    let mut p = NewProject { name: "NewMap".into(), preset: 4, base: 60.0, folder: settings.projects_dir().display().to_string(), real: false, place: Default::default(), layers_preset: Default::default(), config_preset: Default::default() };
     p.name = p.free_name();
     Dialog::NewProject(p)
 }
@@ -6762,6 +6762,30 @@ fn new_project_folder(ui: &mut egui::Ui, p: &mut NewProject) -> bool {
     !taken
 }
 
+fn new_project_presets(ui: &mut egui::Ui, p: &mut NewProject) {
+    use dz_core::world::VanillaMap;
+    let prev_layers = p.layers_preset;
+    row(ui, &t("Surface layers"), |ui| {
+        egui::ComboBox::from_id_salt("new_layers_preset").width(220.0).selected_text(p.layers_preset.label()).show_ui(ui, |ui| {
+            for m in VanillaMap::ALL {
+                ui.selectable_value(&mut p.layers_preset, m, m.label());
+            }
+        }).response.on_hover_text(t("Starting terrain surface textures and materials from this vanilla map. You can add or change layers later."));
+    });
+    if p.layers_preset != prev_layers {
+        let layers = p.layers_preset.layers();
+        p.place.shape_mask = dz_core::real_terrain::ShapeMask::for_layers(&layers);
+        p.place.classify = dz_core::satgen::SatClassify::natural(&layers);
+    }
+    row(ui, &t("Map config"), |ui| {
+        egui::ComboBox::from_id_salt("new_config_preset").width(220.0).selected_text(p.config_preset.label()).show_ui(ui, |ui| {
+            for m in VanillaMap::ALL {
+                ui.selectable_value(&mut p.config_preset, m, m.label());
+            }
+        }).response.on_hover_text(t("Base world class (CfgWorlds) this map inherits weather, lighting, sounds, and Central Economy defaults from."));
+    });
+}
+
 fn dialogs(app: &mut App, ctx: &egui::Context) {
     crate::material_ui::window(app, ctx);
     let mut dialog = std::mem::replace(&mut app.dialog, Dialog::None);
@@ -6778,6 +6802,7 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 ui.add_space(4.0);
                 if p.real {
                     row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut p.name); });
+                    new_project_presets(ui, p);
                     let free = new_project_folder(ui, p);
                     ui.add_space(4.0);
                     let families = app.road_families.clone();
@@ -6800,6 +6825,7 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                     });
                 });
                 row(ui, &t("Base height"), |ui| { ui.add(egui::DragValue::new(&mut p.base).speed(1.0).suffix(" m")); });
+                new_project_presets(ui, p);
                 let free = new_project_folder(ui, p);
                 ui.add_space(6.0);
                 if ui.add_enabled(free && app.task.is_none(), egui::Button::new(t("Create"))).clicked() {

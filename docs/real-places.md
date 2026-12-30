@@ -4,7 +4,8 @@
 
 Choose **File > New project from a real place** (or **Real place** in the New project window) to
 make a map of a real square of the Earth, of one of the DayZ map sizes. Nothing needs an account
-or a key: the data comes from free map services.
+or a key: the data comes from free map services. You can also choose the starting **Surface layers**
+and **Map config** from **Enoch (Livonia)**, **ChernarusPlus**, **Sakhal**, or **Nasdara (Takistan)**.
 
 * Find the place by name or type its latitude and longitude (`49.27, 19.98`). On the picture,
   drag to move, scroll to zoom and double-click to put the map there. The blue square is the map.
