@@ -501,12 +501,21 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         let wetlands_ref = &wetlands;
         let free = move |o: &Obj| open(o.x, o.z) && !super::ponds::in_any(waters, o.x, o.z, 2.0) && !super::wetlands::in_any(wetlands_ref, o.x, o.z, 0.5) && !in_river.contains(o.x, o.z);
         let mut rocks = (Vec::new(), Vec::new());
+        let existing_grid = (g.object_gap > 0.0).then(|| {
+            let mut sg = gen::SpatialGrid::new(g.object_gap);
+            sg.insert_iter(input.existing.iter().copied());
+            sg
+        });
+        let filter_existing = |list: Vec<Obj>| match &existing_grid {
+            Some(sg) => sg.filter_apart(list),
+            None => list,
+        };
         if g.rocks {
             job.stage("Placing rocks");
             rocks = place_rocks(w, g, &map, &maps, woods.as_ref(), input, job)?;
             for list in [&mut rocks.0, &mut rocks.1] {
                 list.retain(&free);
-                *list = gen::keep_apart(input.existing.iter().copied(), std::mem::take(list), g.object_gap);
+                *list = filter_existing(std::mem::take(list));
             }
         }
         // Some of the rocks are walls of stone thirty metres long.
@@ -545,58 +554,90 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             let sea_margin = g.beach.tree_margin_m.max(0.0);
             let beach_noise = Perlin::new((g.seed as u64) ^ 0xbeac);
             plants.retain(|o| free(o) && !near_sea(w, o.x, o.z, sea_margin) && !on_beach(w, g, o.x, o.z, &beach_noise));
-            let places = |l: &[Obj]| l.iter().map(|o| [o.x, o.z]).collect::<Vec<_>>();
             // No tree grows out of a rock, but one may stand on ground higher than its top.
             plants.retain(|o| {
                 let (y, trunk) = (w.height.sample(o.x, o.z), crate::footprint::Footprint::new([o.x, o.z], 0.0, [0.3; 2]));
                 !bodies.hit(&trunk, [y - 0.5, y + 3.0], 0.2) && !input.standing.hit(&trunk, [y - 0.5, y + 3.0], 0.2)
             });
             // Boulders take more room than stones.
-            plants = gen::keep_apart(places(&rocks.0).into_iter(), plants, 4.0);
-            plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
-            plants = gen::keep_apart(input.existing.iter().copied(), plants, g.object_gap);
+            if !rocks.0.is_empty() {
+                let mut sg = gen::SpatialGrid::new(4.0);
+                sg.insert_iter(rocks.0.iter().map(|o| [o.x, o.z]));
+                plants = sg.filter_apart(plants);
+            }
+            if !rocks.1.is_empty() {
+                let mut sg = gen::SpatialGrid::new(1.2);
+                sg.insert_iter(rocks.1.iter().map(|o| [o.x, o.z]));
+                plants = sg.filter_apart(plants);
+            }
+            plants = filter_existing(plants);
             out.plants = plants.len();
             trees = Some(NearPlants::with_floors(w.meta.size_m(), &plants, CROWN_M, |p| tree_floor(w, input, p)));
             out.objects = plants;
         }
         out.objects.extend(rocks.0);
         out.objects.extend(rocks.1);
+        let need_placed_grid = (g.beach.objects && g.beach.density > 0.0)
+            || (g.water && !ponds.is_empty())
+            || !rivers.is_empty()
+            || !wetlands.is_empty();
+        let mut placed_grid = need_placed_grid.then(|| {
+            let mut sg = gen::SpatialGrid::new(1.5);
+            sg.insert_iter(out.objects.iter().map(|o| [o.x, o.z]));
+            sg
+        });
         if g.beach.objects && g.beach.density > 0.0 {
             job.stage("Placing beach objects");
             let mut beach = place_beach_objects(w, g, &map, input, job)?;
             beach.retain(&free);
-            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
-            beach = gen::keep_apart(near.into_iter(), beach, 1.5);
-            beach = gen::keep_apart(input.existing.iter().copied(), beach, g.object_gap);
+            if let Some(sg) = &placed_grid {
+                beach = sg.filter_apart_within(beach, 1.5);
+            }
+            beach = filter_existing(beach);
             out.beach = beach.len();
+            if let Some(sg) = &mut placed_grid {
+                sg.insert_iter(beach.iter().map(|o| [o.x, o.z]));
+            }
             out.objects.extend(beach);
         }
         if g.water && !ponds.is_empty() {
             job.stage("Stones and reeds along the ponds");
             let mut shore = crate::pond_shore::objects(w, &super::ponds::with_styles(&ponds), &g.ponds.shore, open)?;
-            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
-            shore = gen::keep_apart(near.into_iter(), shore, 1.0);
-            shore = gen::keep_apart(input.existing.iter().copied(), shore, g.object_gap);
+            if let Some(sg) = &placed_grid {
+                shore = sg.filter_apart_within(shore, 1.0);
+            }
+            shore = filter_existing(shore);
             out.shore = shore.len();
+            if let Some(sg) = &mut placed_grid {
+                sg.insert_iter(shore.iter().map(|o| [o.x, o.z]));
+            }
             out.objects.extend(shore);
         }
         if !rivers.is_empty() {
             job.stage("Stones and reeds along the streams");
             let waters = river_waters(&rivers);
             let mut shore = crate::pond_shore::objects_of(w, &waters, &g.river.shore, open)?;
-            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
-            shore = gen::keep_apart(near.into_iter(), shore, 1.0);
-            shore = gen::keep_apart(input.existing.iter().copied(), shore, g.object_gap);
+            if let Some(sg) = &placed_grid {
+                shore = sg.filter_apart_within(shore, 1.0);
+            }
+            shore = filter_existing(shore);
             out.shore += shore.len();
+            if let Some(sg) = &mut placed_grid {
+                sg.insert_iter(shore.iter().map(|o| [o.x, o.z]));
+            }
             out.objects.extend(shore);
         }
         if !wetlands.is_empty() {
             job.stage("Reeds and stones around wetlands");
             let mut shore = crate::pond_shore::objects(w, &super::wetlands::with_styles(&wetlands), &g.ponds.shore, open)?;
-            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
-            shore = gen::keep_apart(near.into_iter(), shore, 1.0);
-            shore = gen::keep_apart(input.existing.iter().copied(), shore, g.object_gap);
+            if let Some(sg) = &placed_grid {
+                shore = sg.filter_apart_within(shore, 1.0);
+            }
+            shore = filter_existing(shore);
             out.shore += shore.len();
+            if let Some(sg) = &mut placed_grid {
+                sg.insert_iter(shore.iter().map(|o| [o.x, o.z]));
+            }
             out.objects.extend(shore);
             job.stage("Deadwood and bog vegetation in wetlands");
             let deadwood = super::wetlands::dressing_objects(w, &wetlands, g.seed, open);

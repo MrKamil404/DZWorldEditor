@@ -4493,25 +4493,48 @@ fn buildings_raw_without(w: &World, skip: &std::collections::HashSet<u32>) -> Ra
 
 /// Resolves raw structure placements to `(x, z, yaw, half_x, half_z)` on a background thread.
 fn resolve_buildings(raw: &RawBuildings, db: &dz_core::model_info::ModelDb) -> Vec<[f32; 5]> {
+    use rayon::prelude::*;
     let (models, placed) = raw;
-    let mut infos: Vec<Option<dz_core::model_info::ModelInfo>> = vec![None; models.len()];
-    placed.iter().map(|&(x, z, yaw, scale, model)| {
-        let info = infos[model as usize].get_or_insert_with(|| {
-            let info = db.get(&models[model as usize]);
-            if info.known { info } else { dz_core::model_info::ModelInfo { min: [-4.0, 0.0, -4.0], max: [4.0; 3], ..Default::default() } }
-        });
-        // The middle of a long barn can be far from where its model begins.
-        let f = dz_core::footprint::Footprint::of(&Obj { x, z, yaw, scale, elevation: 0.0, pitch: 0.0, roll: 0.0, model: 0, flags: 0 }, info);
-        [f.centre[0], f.centre[1], yaw, f.half[0], f.half[1]]
-    }).collect()
+    let mut used = vec![false; models.len()];
+    for &(_, _, _, _, model) in placed {
+        if let Some(u) = used.get_mut(model as usize) {
+            *u = true;
+        }
+    }
+    let unique_ids: Vec<usize> = used.iter().enumerate().filter_map(|(i, &u)| u.then_some(i)).collect();
+    let resolved: Vec<(usize, dz_core::model_info::ModelInfo)> = unique_ids
+        .par_iter()
+        .map(|&i| {
+            let info = db.get(&models[i]);
+            let info = if info.known { info } else { dz_core::model_info::ModelInfo { min: [-4.0, 0.0, -4.0], max: [4.0; 3], ..Default::default() } };
+            (i, info)
+        })
+        .collect();
+    let mut infos: Vec<dz_core::model_info::ModelInfo> = vec![dz_core::model_info::ModelInfo { min: [-4.0, 0.0, -4.0], max: [4.0; 3], ..Default::default() }; models.len()];
+    for (i, info) in resolved {
+        infos[i] = info;
+    }
+    placed
+        .par_iter()
+        .map(|&(x, z, yaw, scale, model)| {
+            let info = &infos[model as usize];
+            // The middle of a long barn can be far from where its model begins.
+            let f = dz_core::footprint::Footprint::of(&Obj { x, z, yaw, scale, elevation: 0.0, pitch: 0.0, roll: 0.0, model: 0, flags: 0 }, info);
+            [f.centre[0], f.centre[1], yaw, f.half[0], f.half[1]]
+        })
+        .collect()
 }
 
 /// Warms `ModelDb` on a background thread so `store_generated` and the next viewport frame
 /// do not stall on `.p3d` disk I/O on the UI thread.
 fn prewarm_models(db: &dz_core::model_info::ModelDb, models: &[String]) {
-    for m in models {
-        let _ = db.get(&ObjectStore::normalize_path(m));
-    }
+    use rayon::prelude::*;
+    let mut norm: Vec<String> = models.iter().map(|m| ObjectStore::normalize_path(m)).collect();
+    norm.sort_unstable();
+    norm.dedup();
+    norm.par_iter().for_each(|m| {
+        let _ = db.get(m);
+    });
 }
 
 /// What a generator changed in the mask becomes its mask modifier, replacing its earlier run.

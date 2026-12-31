@@ -7,6 +7,38 @@
 //! - pas graniczny lasu (`edges`) — krzewy/podrost wzdłuż krawędzi.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// Fast non-cryptographic hasher for 2D integer spatial grid keys `(i64, i64)`.
+#[derive(Default)]
+struct CellHasher(u64);
+
+impl Hasher for CellHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = self.0;
+        for &b in bytes {
+            h = (h ^ u64::from(b)).wrapping_mul(0x517cc1b727220a95);
+        }
+        self.0 = h;
+    }
+
+    #[inline]
+    fn write_i64(&mut self, i: i64) {
+        self.0 = self.0.wrapping_mul(0x9e3779b97f4a7c15) ^ (i as u64).wrapping_mul(0xbf58476d1ce4e5b9);
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 30;
+        x = x.wrapping_mul(0xbf58476d1ce4e5b9);
+        x ^= x >> 27;
+        x
+    }
+}
+
+type CellGrid = HashMap<(i64, i64), Vec<[f32; 2]>, BuildHasherDefault<CellHasher>>;
 
 use rand::prelude::*;
 
@@ -843,7 +875,7 @@ fn run_dart(
     env: &Env<'_>,
     model_names: &[SharedStr],
     rng: &mut StdRng,
-    grid: &mut HashMap<(i64, i64), Vec<[f32; 2]>>,
+    grid: &mut CellGrid,
     cell: f64,
     objects: &mut Vec<PlacedObject>,
     stats: &mut GenStats,
@@ -1787,7 +1819,7 @@ pub fn generate(
 
     // --- Wykonanie w kolejności określonej przez generation_order ---------------
     let cell = max_min_dist.max(1.0);
-    let mut grid: HashMap<(i64, i64), Vec<[f32; 2]>> = HashMap::new();
+    let mut grid: CellGrid = HashMap::with_capacity_and_hasher(total_target.min(1 << 20), BuildHasherDefault::default());
     let mut objects: Vec<PlacedObject> = Vec::with_capacity(total_target.min(1 << 20));
     let mut stats = GenStats {
         per_species: project.species.iter().map(|s| (s.label.clone(), 0)).collect(),
@@ -1801,7 +1833,7 @@ pub fn generate(
 
     // helper: uruchom zestaw jobs sekwencyjnie
     let mut next_ji: usize = 0;
-    let mut run_jobs = |jobs: &mut Vec<Job>, grid: &mut HashMap<(i64,i64), Vec<[f32;2]>>, objects: &mut Vec<PlacedObject>, stats: &mut GenStats, trace: &mut JobTrace, next_ji: &mut usize| {
+    let mut run_jobs = |jobs: &mut Vec<Job>, grid: &mut CellGrid, objects: &mut Vec<PlacedObject>, stats: &mut GenStats, trace: &mut JobTrace, next_ji: &mut usize| {
         let model_names: Vec<SharedStr> = project.species.iter().map(|s| SharedStr::from(s.model.as_str())).collect();
         for job in jobs.iter_mut() {
             let prev_total = stats.total;
@@ -1972,7 +2004,7 @@ fn world_to_cell(p: [f32; 2], cell: f64) -> (i64, i64) {
 }
 
 fn grid_has_neighbor(
-    grid: &HashMap<(i64, i64), Vec<[f32; 2]>>,
+    grid: &CellGrid,
     cell: f64,
     p: [f32; 2],
     radius: f64,
@@ -1980,9 +2012,11 @@ fn grid_has_neighbor(
     if radius <= 0.0 || grid.is_empty() {
         return false;
     }
+    let inv_cell = 1.0 / cell;
     let r2 = (radius * radius) as f32;
-    let span = (radius / cell).ceil() as i64;
-    let (cx, cy) = world_to_cell(p, cell);
+    let span = (radius * inv_cell).ceil() as i64;
+    let cx = (p[0] as f64 * inv_cell).floor() as i64;
+    let cy = (p[1] as f64 * inv_cell).floor() as i64;
     for dy in -span..=span {
         for dx in -span..=span {
             if let Some(bucket) = grid.get(&(cx + dx, cy + dy)) {

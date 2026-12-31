@@ -89,13 +89,13 @@ pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>>
     let margin = 80.0f32.min(size_m * 0.06);
     let step = (size_m / 48.0).clamp(55.0, 160.0);
     let n = (size_m / step) as usize;
-    let (rside, barred) = land.keep_out.raster(size_m);
+    let (rside, barred) = land.keep_out.raster_with_cell(size_m, 4.0);
     let free = |p: P| {
         if p[0] < margin || p[1] < margin || p[0] > size_m - margin || p[1] > size_m - margin {
             return false;
         }
-        let i = ((p[0] / 2.0).round().max(0.0) as usize).min(rside - 1);
-        let j = ((p[1] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        let i = ((p[0] / 4.0).round().max(0.0) as usize).min(rside - 1);
+        let j = ((p[1] / 4.0).round().max(0.0) as usize).min(rside - 1);
         !barred[j * rside + i]
     };
     let radius = CampGen::preset(cfg.style).radius.max(55.0);

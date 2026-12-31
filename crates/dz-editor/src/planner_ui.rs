@@ -420,8 +420,11 @@ fn make(app: &mut App, s: Step) {
             if towns.is_empty() {
                 app.info(t("There are no settlements to build"));
                 app.planner.ended += 1;
+            } else if towns.len() > 1 {
+                super::town_ui::run_batch(app, towns);
+            } else {
+                super::town_ui::run(app, towns[0]);
             }
-            towns.into_iter().for_each(|id| app.queue_generator(id));
         }
         Step::Airfields => make_airfields(app),
         Step::Castles => make_castles(app),

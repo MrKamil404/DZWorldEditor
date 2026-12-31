@@ -63,16 +63,48 @@ pub fn polygon_tiles(w: &World, paint: &[(u8, &[Vec<[f32; 2]>])]) -> HashMap<cra
     let (mw, mh, size) = (w.mask.width, w.mask.height, w.meta.size_m());
     let (sx, sz) = (mw as f32 / size, mh as f32 / size);
     let mut tiles: HashMap<crate::maskmod::Key, Vec<u8>> = HashMap::new();
+    let mut xs: Vec<f32> = Vec::new();
     for (layer, polygons) in paint {
         for p in polygons.iter().filter(|p| p.len() > 2) {
-            let b = p.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
-            let (x0, x1) = ((b[0] * sx).floor().max(0.0) as usize, (b[2] * sx).ceil().clamp(0.0, mw as f32) as usize);
+            let b = p.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| {
+                [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]
+            });
+            let (x0_b, x1_b) = ((b[0] * sx).floor().max(0.0) as usize, (b[2] * sx).ceil().clamp(0.0, mw as f32) as usize);
             let (y0, y1) = (((size - b[3]) * sz).floor().max(0.0) as usize, ((size - b[1]) * sz).ceil().clamp(0.0, mh as f32) as usize);
+            if x0_b >= x1_b || y0 >= y1 {
+                continue;
+            }
+            let n = p.len();
             for y in y0..y1 {
                 let z = size - (y as f32 + 0.5) / sz;
-                for x in x0..x1 {
-                    if crate::shapes::point_in_polygon(p, (x as f32 + 0.5) / sx, z) {
-                        tiles.entry(((x / TILE) as u16, (y / TILE) as u16)).or_insert_with(|| vec![NONE; TILE * TILE])[(y % TILE) * TILE + x % TILE] = *layer;
+                xs.clear();
+                let mut prev = p[n - 1];
+                for &cur in p {
+                    let (az, bz) = (prev[1], cur[1]);
+                    if (az > z) != (bz > z) {
+                        let t = (z - az) / (bz - az);
+                        xs.push(prev[0] + (cur[0] - prev[0]) * t);
+                    }
+                    prev = cur;
+                }
+                if xs.len() < 2 {
+                    continue;
+                }
+                xs.sort_unstable_by(|a, b| a.total_cmp(b));
+                let ty = (y / TILE) as u16;
+                let row_off = (y % TILE) * TILE;
+                for pair in xs.chunks_exact(2) {
+                    let ix0 = (pair[0] * sx - 0.5).ceil().max(x0_b as f32) as usize;
+                    let ix1 = ((pair[1] * sx - 0.5).ceil().max(0.0) as usize).min(x1_b);
+                    let mut x = ix0;
+                    while x < ix1 {
+                        let tx = (x / TILE) as u16;
+                        let run_end = (((tx as usize) + 1) * TILE).min(ix1);
+                        let tile = tiles.entry((tx, ty)).or_insert_with(|| vec![NONE; TILE * TILE]);
+                        let lx0 = x % TILE;
+                        let lx1 = lx0 + (run_end - x);
+                        tile[row_off + lx0..row_off + lx1].fill(*layer);
+                        x = run_end;
                     }
                 }
             }

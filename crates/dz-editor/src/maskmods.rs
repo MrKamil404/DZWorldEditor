@@ -74,15 +74,29 @@ pub fn store_checked(
     prechecked: Option<usize>,
 ) -> Option<u32> {
     let known = app.doc.as_ref().and_then(|d| generator.and_then(|g| d.world.generators.iter().find(|x| x.id == g)).and_then(|g| g.mask_modifier));
-    store_in_inner(app, known, generator, kind, name, tiles, prechecked)
+    store_in_inner(app, known, generator, kind, name, tiles, prechecked, true).map(|(id, _)| id)
+}
+
+/// Like [`store_checked`], deferring the GPU upload and returning the touched mask rect so a
+/// batch caller can union all rects and upload once.
+pub fn store_checked_deferred(
+    app: &mut App,
+    generator: Option<u64>,
+    kind: MaskKind,
+    name: String,
+    tiles: HashMap<dz_core::maskmod::Key, Tile>,
+    prechecked: Option<usize>,
+) -> Option<(u32, Option<Rect>)> {
+    let known = app.doc.as_ref().and_then(|d| generator.and_then(|g| d.world.generators.iter().find(|x| x.id == g)).and_then(|g| g.mask_modifier));
+    store_in_inner(app, known, generator, kind, name, tiles, prechecked, false)
 }
 
 /// Like [`store`], into the modifier `known` when it is still there (a new one otherwise).
 pub fn store_in(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, tiles: HashMap<dz_core::maskmod::Key, Tile>) -> Option<u32> {
-    store_in_inner(app, known, generator, kind, name, tiles, None)
+    store_in_inner(app, known, generator, kind, name, tiles, None, true).map(|(id, _)| id)
 }
 
-fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, mut tiles: HashMap<dz_core::maskmod::Key, Tile>, prechecked: Option<usize>) -> Option<u32> {
+fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, mut tiles: HashMap<dz_core::maskmod::Key, Tile>, prechecked: Option<usize>, upload: bool) -> Option<(u32, Option<Rect>)> {
     app.ensure_mod_layers();
     // The surfaces of a map of the game stay as the game has them.
     if app.ground_locked() { return None; }
@@ -118,13 +132,15 @@ fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kin
         g.mask_modifier = Some(id);
     }
     d.history.push(name, Change::MaskMods(before));
-    if let Some(r) = touched {
-        app.mask_recomposed(r);
+    if upload {
+        if let Some(r) = touched {
+            app.mask_recomposed(r);
+        }
     }
     if dropped > 0 {
         app.warn(tf("{0} pixels were left as they were, as their texture tiles already hold {1} surfaces", &[&dropped.to_string(), &limit.to_string()]));
     }
-    Some(id)
+    Some((id, touched))
 }
 
 /// Takes the surface a generator painted along when what it made is moved. Gives the change for

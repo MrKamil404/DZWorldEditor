@@ -100,13 +100,13 @@ pub fn sites(land: &Survey, cfg: &Castles, job: &Job) -> Result<Vec<CastleSite>>
     let size_m = land.height.cols as f32 * land.height.cell;
     let step = (size_m / 64.0).clamp(32.0, 72.0);
     let n = (size_m / step) as usize;
-    let (rside, barred) = land.keep_out.raster(size_m);
+    let (rside, barred) = land.keep_out.raster_with_cell(size_m, 4.0);
     let free = |p: P| {
         if p[0] < 90.0 || p[1] < 90.0 || p[0] > size_m - 90.0 || p[1] > size_m - 90.0 {
             return false;
         }
-        let i = ((p[0] / 2.0).round().max(0.0) as usize).min(rside - 1);
-        let j = ((p[1] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        let i = ((p[0] / 4.0).round().max(0.0) as usize).min(rside - 1);
+        let j = ((p[1] / 4.0).round().max(0.0) as usize).min(rside - 1);
         !barred[j * rside + i]
     };
 
