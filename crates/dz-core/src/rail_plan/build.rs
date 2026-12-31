@@ -17,7 +17,9 @@ use crate::Job;
 use anyhow::Result;
 use dayz_road_tool::document::RoutingSettings;
 use dayz_road_tool::roads::CatalogPart;
+use rayon::prelude::*;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 type Point = [f32; 2];
 
@@ -187,20 +189,226 @@ fn routing_settings(g: &RailwaysGen) -> RoutingSettings {
     }
 }
 
-fn rail_grade(g: &RailwaysGen) -> Option<RoadGrade> {
+fn rail_grade(g: &RailwaysGen, effective_grade: f32) -> Option<RoadGrade> {
     let spec = crate::road_net::rail::RailSpec::of(&g.family);
     let width = (spec.ballast_bot_half * 2.0) as f32;
     (g.earthworks > 0.0).then(|| RoadGrade {
         width: (width + 1.0).max(8.0),
-        falloff: 10.0,
+        falloff: 12.0,
         grading: RoadGrading {
-            max_grade: g.max_grade.max(0.5),
-            smooth: 48.0,
-            max_bank: 25.0,
+            max_grade: effective_grade.max(0.5),
+            fill_slope: 26.0,
+            cut_slope: 30.0,
+            smooth: 32.0,
+            max_bank: 18.0,
             ..Default::default()
         },
         off: false,
     })
+}
+
+fn point_to_seg_dist(p: Point, a: Point, b: Point) -> f32 {
+    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = dx * dx + dz * dz;
+    if l2 <= 1e-6 {
+        return dist(p, a);
+    }
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2).clamp(0.0, 1.0);
+    dist(p, [a[0] + dx * t, a[1] + dz * t])
+}
+
+fn seg_to_seg_dist(a: Point, b: Point, c: Point, d: Point) -> f32 {
+    if seg_intersect(a, b, c, d) {
+        return 0.0;
+    }
+    point_to_seg_dist(a, c, d)
+        .min(point_to_seg_dist(b, c, d))
+        .min(point_to_seg_dist(c, a, b))
+        .min(point_to_seg_dist(d, a, b))
+}
+
+fn merge_spans(mut spans: Vec<[usize; 2]>) -> Vec<[usize; 2]> {
+    if spans.is_empty() {
+        return spans;
+    }
+    spans.sort_unstable_by_key(|s| (s[0], s[1]));
+    let mut out = vec![spans[0]];
+    for s in spans.into_iter().skip(1) {
+        let last = out.last_mut().unwrap();
+        if s[0] <= last[1] + 1 {
+            last[1] = last[1].max(s[1]);
+        } else {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// Ensures dense spacing along `path.points` (<= `max_seg` m) while preserving `fixed`,
+/// `bridges` and `tunnels` indices.
+fn subdivide_path(path: &mut Path, max_seg: f32) {
+    if path.points.len() < 2 {
+        return;
+    }
+    let mut new_pts = Vec::with_capacity(path.points.len());
+    let mut old_to_new = Vec::with_capacity(path.points.len());
+    for i in 0..path.points.len() {
+        let p = path.points[i];
+        old_to_new.push(new_pts.len());
+        new_pts.push(p);
+        if i + 1 < path.points.len() {
+            let q = path.points[i + 1];
+            let d = dist(p, q);
+            if d > max_seg {
+                let steps = (d / max_seg).ceil() as usize;
+                for s in 1..steps {
+                    let t = s as f32 / steps as f32;
+                    new_pts.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+                }
+            }
+        }
+    }
+    path.fixed = path.fixed.iter().filter_map(|&k| old_to_new.get(k).copied()).collect();
+    path.bridges = path.bridges.iter().filter_map(|b| Some([*old_to_new.get(b[0])?, *old_to_new.get(b[1])?])).collect();
+    path.tunnels = path.tunnels.iter().filter_map(|t| Some([*old_to_new.get(t[0])?, *old_to_new.get(t[1])?])).collect();
+    path.points = new_pts;
+}
+
+/// Guarantees that railways cross motorways on viaducts (never at grade) and adds fallback
+/// bridges/tunnels where a smoothed longitudinal profile differs steeply from the ground.
+pub(crate) fn enforce_rail_structures(land: &World, path: &mut Path, g: &RailwaysGen, motorways: &[Vec<Point>]) {
+    if path.points.len() < 2 {
+        return;
+    }
+    let has_mw = motorways.iter().any(|m| m.len() >= 2);
+    let max_seg = path.points.windows(2).map(|w| dist(w[0], w[1])).fold(0.0f32, f32::max);
+    if max_seg > 12.0 && (has_mw || g.bridge > 0.0 || g.tunnel > 0.0) {
+        subdivide_path(path, 10.0);
+    }
+    if path.points.len() < 3 {
+        return;
+    }
+    let n = path.points.len();
+    let last = n - 1;
+    let mut arc = vec![0.0f32; n];
+    for i in 1..n {
+        arc[i] = arc[i - 1] + dist(path.points[i - 1], path.points[i]);
+    }
+    let span_len = |a: usize, b: usize| arc[b.min(last)] - arc[a.min(last)];
+
+    // 1. Motorway viaducts: any track segment within 32 m of a motorway centerline becomes a bridge.
+    let mut new_bridges = std::mem::take(&mut path.bridges);
+    let mut mw_spans: Vec<[usize; 2]> = Vec::new();
+    if has_mw {
+        let mut hit = vec![false; n];
+        for i in 0..last {
+            let (a, b) = (path.points[i], path.points[i + 1]);
+            let near = motorways.iter().any(|mw| {
+                mw.windows(2).any(|s| seg_to_seg_dist(a, b, s[0], s[1]) < 32.0)
+            });
+            if near {
+                hit[i] = true;
+                hit[i + 1] = true;
+            }
+        }
+        let mut i = 0;
+        while i < n {
+            if !hit[i] {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < n && hit[i] {
+                i += 1;
+            }
+            let end = i - 1;
+            // Expand by ~18 m on each side to clear embankments and shoulders.
+            let mut a = start;
+            while a > 1 && span_len(a, start) < 18.0 {
+                a -= 1;
+            }
+            let mut b = end;
+            while b + 1 < last && span_len(end, b) < 18.0 {
+                b += 1;
+            }
+            let a = a.max(1).min(last.saturating_sub(1));
+            let b = b.max(a + 1).min(last.saturating_sub(1).max(a + 1));
+            if b > a && b <= last {
+                mw_spans.push([a, b]);
+            }
+        }
+        if !mw_spans.is_empty() {
+            // Remove any tunnel overlapping a motorway viaduct.
+            path.tunnels.retain(|t| !mw_spans.iter().any(|m| t[0] <= m[1] && m[0] <= t[1]));
+            new_bridges.extend(mw_spans);
+        }
+    }
+
+    // 2. Fallback bridges and tunnels on steep valleys/ridges when the smoothed deck exceeds earthworks.
+    if g.bridge > 0.0 || g.tunnel > 0.0 {
+        let ground: Vec<f32> = path.points.iter().map(|p| land.height.sample(p[0], p[1])).collect();
+        let mut deck = ground.clone();
+        // Smooth longitudinal profile (~60 m window) so narrow ravines/knolls trigger structures.
+        let mut tmp = vec![0.0f32; n];
+        for _ in 0..24 {
+            tmp[0] = deck[0];
+            tmp[last] = deck[last];
+            for i in 1..last {
+                tmp[i] = deck[i - 1] * 0.25 + deck[i] * 0.5 + deck[i + 1] * 0.25;
+            }
+            std::mem::swap(&mut deck, &mut tmp);
+        }
+        let existing_covered = |idx: usize, bs: &[[usize; 2]], ts: &[[usize; 2]]| {
+            bs.iter().chain(ts.iter()).any(|s| idx >= s[0] && idx <= s[1])
+        };
+        if g.bridge > 0.0 {
+            let thresh = g.earthworks.max(0.0) + 2.5;
+            let mut i = 1;
+            while i < last {
+                if deck[i] - ground[i] > thresh && !existing_covered(i, &new_bridges, &path.tunnels) {
+                    let start = i;
+                    while i < last && deck[i] - ground[i] > thresh * 0.65 && !existing_covered(i, &new_bridges, &path.tunnels) {
+                        i += 1;
+                    }
+                    let end = (i - 1).min(last - 1);
+                    let len = span_len(start, end);
+                    if end > start && len >= 24.0 && len <= g.bridge {
+                        new_bridges.push([start, end]);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        if g.tunnel > 0.0 {
+            let thresh = g.earthworks.max(0.0) + 3.5;
+            let mut i = 1;
+            while i < last {
+                if ground[i] - deck[i] > thresh && !existing_covered(i, &new_bridges, &path.tunnels) {
+                    let start = i;
+                    while i < last && ground[i] - deck[i] > thresh * 0.65 && !existing_covered(i, &new_bridges, &path.tunnels) {
+                        i += 1;
+                    }
+                    let end = (i - 1).min(last - 1);
+                    let len = span_len(start, end);
+                    if end > start && len >= 35.0 && len <= g.tunnel {
+                        path.tunnels.push([start, end]);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    path.bridges = merge_spans(new_bridges);
+    path.tunnels = merge_spans(std::mem::take(&mut path.tunnels));
+    for s in path.bridges.iter().chain(&path.tunnels) {
+        path.fixed.insert(s[0].saturating_sub(2));
+        path.fixed.insert(s[0]);
+        path.fixed.insert(s[1]);
+        path.fixed.insert((s[1] + 2).min(last));
+    }
 }
 
 fn ground_stretches_from_path(path: &Path) -> Vec<GroundTrack> {
@@ -303,7 +511,7 @@ fn straighten_at_stops(mut waypoints: Vec<Point>, plan: &RailPlan) -> Vec<Point>
 
 /// Builds the full railway network (tracks, bridges, tunnels, stations, sidings and line details).
 pub fn build(
-    mut land: World,
+    land: World,
     s: &RailSurvey,
     plan: &RailPlan,
     g: &RailwaysGen,
@@ -320,7 +528,6 @@ pub fn build(
     };
     let mut net = s.net.clone();
     let settings = routing_settings(g);
-    let grade = rail_grade(g);
     let mut ground_tracks: Vec<GroundTrack> = Vec::new();
     let mut models: Vec<String> = Vec::new();
     let total = list.len().max(1);
@@ -351,106 +558,162 @@ pub fn build(
     let road_lines: Vec<Vec<Point>> = s.roads.iter().map(|r| r.line.clone()).collect();
     let width = RoadStyle::builtin(&g.family).width;
 
-    for (idx, chain) in list.iter().enumerate() {
-        job.check()?;
-        job.set_progress(idx as f32 / total as f32 * 0.7);
-        let raw_wp: Vec<Point> = crate::gen::simplify_line(&chain.points, 85.0);
-        let waypoints = straighten_at_stops(raw_wp, plan);
-        if waypoints.len() < 2 {
-            continue;
-        }
-        let wp_len = poly_length(&waypoints).max(1.0);
-        let req = RouteRequest {
-            family: g.family.clone(),
-            points: waypoints.clone(),
-            terrain_route: true,
-            settings: settings.clone(),
-            forbidden: forbidden.clone(),
-            roads: road_lines.clone(),
-            water: s.water.clone(),
-            ..Default::default()
-        };
-        if g.game_parts && !catalog.is_empty() {
-            match gen::build_route(&mut land, db, &req, catalog, job) {
-                Ok(res) => {
-                    let len_km: f32 = res.centerline.windows(2).map(|w| dist(w[0], w[1])).sum::<f32>() / 1000.0;
-                    made.track_km += len_km;
-                    if res.centerline.len() >= 2 {
-                        ground_tracks.push(GroundTrack { points: res.centerline.clone() });
-                    }
-                    let mut map_models: HashMap<u32, u32> = HashMap::new();
-                    for o in &res.objects {
-                        let path = land.objects.model_path(o).to_string();
-                        if !map_models.contains_key(&o.model) {
-                            let ni = models.iter().position(|m| m == &path).unwrap_or_else(|| {
-                                models.push(path);
-                                models.len() - 1
-                            }) as u32;
-                            map_models.insert(o.model, ni);
-                        }
-                    }
-                    let mut road = res;
-                    for o in &mut road.objects {
-                        o.model = map_models[&o.model];
-                    }
-                    let profile = if !ground_locked && g.earthworks > 0.0 {
-                        road.profile.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    made.game.push(LaidRoad {
-                        name: format!("Railway {}", idx + 1),
-                        family: g.family.clone(),
-                        points: chain.points.clone(),
-                        road,
-                        settings: settings.clone(),
-                        profile,
-                        width,
-                        motorway: None,
-                    });
-                }
-                Err(e) => {
-                    let mid = chain.points[chain.points.len() / 2];
-                    made.missing.push((mid, format!("{e:#}")));
-                }
+    enum ChainOut {
+        Skipped,
+        Game { laid: LaidRoad, local_models: Vec<String>, len_km: f32, centerline: Option<Vec<Point>> },
+        Procedural { path: Path, len_km: f32, eff_grade: f32 },
+        Missing { mid: Point, err: String },
+    }
+    let done = AtomicUsize::new(0);
+    let results: Vec<Result<ChainOut>> = list
+        .par_iter()
+        .enumerate()
+        .map(|(idx, chain)| -> Result<ChainOut> {
+            job.check()?;
+            let raw_wp: Vec<Point> = crate::gen::simplify_line(&chain.points, 85.0);
+            let waypoints = straighten_at_stops(raw_wp, plan);
+            if waypoints.len() < 2 {
+                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                job.set_progress(n as f32 / total as f32 * 0.7);
+                return Ok(ChainOut::Skipped);
             }
-        } else {
-            let found = route::find(&land, &req, &s.water, job);
-            // Guard against loops (e.g. 360-degree spirals round a town) or excessive detours.
-            let is_clean = |p: &Path| {
-                poly_length(&p.points) <= wp_len * 1.55 && !has_self_intersection(&p.points)
+            let wp_len = poly_length(&waypoints).max(1.0);
+            let req = RouteRequest {
+                family: g.family.clone(),
+                points: waypoints.clone(),
+                terrain_route: true,
+                settings: settings.clone(),
+                forbidden: forbidden.clone(),
+                roads: road_lines.clone(),
+                water: s.water.clone(),
+                ..Default::default()
             };
-            let path = match found {
-                Ok(p) if is_clean(&p) => Some(p),
-                _ => {
-                    let relaxed = RouteRequest {
-                        terrain_route: false,
-                        settings: RoutingSettings {
-                            max_grade: (g.max_grade * 2.0).max(8.0) as f64,
-                            min_radius: (g.min_radius * 0.5).max(30.0) as f64,
-                            ..settings.clone()
-                        },
-                        ..req.clone()
-                    };
-                    match route::find(&land, &relaxed, &s.water, job) {
-                        Ok(p) => Some(p),
-                        Err(e) => {
-                            let mid = chain.points[chain.points.len() / 2];
-                            made.missing.push((mid, format!("{e:#}")));
-                            None
+            let out = if g.game_parts && !catalog.is_empty() {
+                let mut local_land = land.lite_land();
+                match gen::build_route(&mut local_land, db, &req, catalog, job) {
+                    Ok(mut road) => {
+                        let len_km: f32 = road.centerline.windows(2).map(|w| dist(w[0], w[1])).sum::<f32>() / 1000.0;
+                        let centerline = (road.centerline.len() >= 2).then(|| road.centerline.clone());
+                        let mut local_models: Vec<String> = Vec::new();
+                        let mut map_models: HashMap<u32, u32> = HashMap::new();
+                        for o in &mut road.objects {
+                            let ni = *map_models.entry(o.model).or_insert_with(|| {
+                                let path = local_land.objects.model_path(o).to_string();
+                                local_models.push(path);
+                                (local_models.len() - 1) as u32
+                            });
+                            o.model = ni;
                         }
+                        let profile = if !ground_locked && g.earthworks > 0.0 {
+                            road.profile.clone()
+                        } else {
+                            Vec::new()
+                        };
+                        let laid = LaidRoad {
+                            name: format!("Railway {}", idx + 1),
+                            family: g.family.clone(),
+                            points: chain.points.clone(),
+                            road,
+                            settings: settings.clone(),
+                            profile,
+                            width,
+                            motorway: None,
+                        };
+                        ChainOut::Game { laid, local_models, len_km, centerline }
+                    }
+                    Err(e) => {
+                        let mid = chain.points[chain.points.len() / 2];
+                        ChainOut::Missing { mid, err: format!("{e:#}") }
                     }
                 }
+            } else {
+                let found = route::find(&land, &req, &s.water, job);
+                // Guard against loops (e.g. 360-degree spirals round a town) or excessive detours.
+                let is_clean = |p: &Path| {
+                    poly_length(&p.points) <= wp_len * 2.1 && !has_self_intersection(&p.points)
+                };
+                let (path, eff_grade) = match found {
+                    Ok(p) if is_clean(&p) => (Some(p), g.max_grade),
+                    _ => {
+                        let relaxed_grade = (g.max_grade * 1.6).max(6.0);
+                        let relaxed_terrain = RouteRequest {
+                            terrain_route: true,
+                            settings: RoutingSettings {
+                                max_grade: relaxed_grade as f64,
+                                min_radius: (g.min_radius * 0.65).max(55.0) as f64,
+                                ..settings.clone()
+                            },
+                            ..req.clone()
+                        };
+                        match route::find(&land, &relaxed_terrain, &s.water, job) {
+                            Ok(p) if is_clean(&p) => (Some(p), relaxed_grade),
+                            _ => {
+                                let fallback_grade = (g.max_grade * 2.0).max(8.0);
+                                let fallback = RouteRequest {
+                                    terrain_route: false,
+                                    settings: RoutingSettings {
+                                        max_grade: fallback_grade as f64,
+                                        min_radius: (g.min_radius * 0.5).max(30.0) as f64,
+                                        ..settings.clone()
+                                    },
+                                    ..req.clone()
+                                };
+                                match route::find(&land, &fallback, &s.water, job) {
+                                    Ok(p) => (Some(p), fallback_grade),
+                                    Err(e) => {
+                                        let mid = chain.points[chain.points.len() / 2];
+                                        return Ok(ChainOut::Missing { mid, err: format!("{e:#}") });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                };
+                if let Some(mut path) = path {
+                    enforce_rail_structures(&land, &mut path, g, &s.motorways);
+                    // Keep rail edges independent from road edges (level crossings are detected automatically).
+                    path.joins = false;
+                    let len_km: f32 = path.points.windows(2).map(|w| dist(w[0], w[1])).sum::<f32>() / 1000.0;
+                    ChainOut::Procedural { path, len_km, eff_grade }
+                } else {
+                    ChainOut::Skipped
+                }
             };
-            if let Some(mut path) = path {
-                // Keep rail edges independent from road edges (level crossings are detected automatically).
-                path.joins = false;
-                let len_km: f32 = path.points.windows(2).map(|w| dist(w[0], w[1])).sum::<f32>() / 1000.0;
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            job.set_progress(n as f32 / total as f32 * 0.7);
+            Ok(out)
+        })
+        .collect();
+
+    for res in results {
+        match res? {
+            ChainOut::Skipped => {}
+            ChainOut::Missing { mid, err } => made.missing.push((mid, err)),
+            ChainOut::Game { mut laid, local_models, len_km, centerline } => {
+                made.track_km += len_km;
+                if let Some(points) = centerline {
+                    ground_tracks.push(GroundTrack { points });
+                }
+                let remap: Vec<u32> = local_models
+                    .into_iter()
+                    .map(|path| {
+                        models.iter().position(|m| m == &path).unwrap_or_else(|| {
+                            models.push(path);
+                            models.len() - 1
+                        }) as u32
+                    })
+                    .collect();
+                for o in &mut laid.road.objects {
+                    o.model = remap[o.model as usize];
+                }
+                made.game.push(laid);
+            }
+            ChainOut::Procedural { path, len_km, eff_grade } => {
                 made.track_km += len_km;
                 ground_tracks.extend(ground_stretches_from_path(&path));
                 let rail_line = NetRail {
                     path,
-                    grade: if ground_locked { None } else { grade },
+                    grade: if ground_locked { None } else { rail_grade(g, eff_grade) },
                     family: g.family.clone(),
                     rail: g.rail.clone(),
                 };
@@ -478,7 +741,7 @@ pub fn build(
             path.joins = false;
             let siding_rail = NetRail {
                 path,
-                grade: if ground_locked { None } else { grade },
+                grade: if ground_locked { None } else { rail_grade(g, g.max_grade) },
                 family: g.family.clone(),
                 rail: Rail {
                     buffer_stop: true,

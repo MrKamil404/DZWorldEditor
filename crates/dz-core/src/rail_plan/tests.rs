@@ -184,3 +184,24 @@ fn two_landmasses_both_get_railways_and_stations() {
     let has_south = p.lines.iter().any(|l| l.line.iter().any(|pt| pt[1] > 2200.0));
     assert!(has_north && has_south, "both island and mainland must get rail lines");
 }
+
+#[test]
+fn railway_crossing_motorway_gets_viaduct_span() {
+    let mut w = World::new(crate::world::WorldMeta::new("rail_mw", 256, 8.0), 10.0);
+    let mut path = crate::road_net::route::Path::along(vec![[400.0, 1000.0], [1600.0, 1000.0]]);
+    let motorways = vec![vec![[1000.0, 200.0], [1000.0, 1800.0]]];
+    let g = RailwaysGen::default();
+    build::enforce_rail_structures(&w, &mut path, &g, &motorways);
+    assert!(!path.bridges.is_empty(), "expected viaduct bridge span over motorway");
+    let mut net = RoadNet::default();
+    let line = build::NetRail {
+        path,
+        grade: None,
+        family: g.family.clone(),
+        rail: g.rail.clone(),
+    };
+    line.lay(&mut net, &g);
+    let bridge_edges: Vec<_> = net.edges.iter().filter(|e| e.bridge.is_some()).collect();
+    assert!(!bridge_edges.is_empty(), "expected RoadNet bridge edges over motorway");
+    let _ = &mut w;
+}

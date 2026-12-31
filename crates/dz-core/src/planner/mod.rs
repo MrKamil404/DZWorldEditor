@@ -577,7 +577,14 @@ impl Planner {
             Step::Water | Step::Biomes => GeneratorKind::Biomes(Box::new(BiomeGen { keep_water: true, ..Default::default() })),
             // The roads come first: the planner lets the places build after them.
             Step::Places => GeneratorKind::Places(Box::new(PlacesGen { build: false, ..PlacesGen::for_world(w, TownRegion::Chernarus) })),
-            Step::Roads => GeneratorKind::Roads(Default::default()),
+            Step::Roads => {
+                let mut r = crate::road_plan::RoadsGen::default();
+                r.motorway.game_parts = true;
+                r.main.game_parts = true;
+                r.local.game_parts = true;
+                r.field.game_parts = true;
+                GeneratorKind::Roads(Box::new(r))
+            }
             Step::Railways => GeneratorKind::Railways(Default::default()),
             Step::Fields => {
                 target = GenTarget::Layer(self.farmland.layer_in(w));
