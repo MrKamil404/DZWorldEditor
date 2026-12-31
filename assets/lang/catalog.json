@@ -30333,5 +30333,255 @@
     "pl": "Przelicza podgląd układu od nowa.",
     "de": "Berechnet die Vorschau von Grund auf neu.",
     "ru": "Пересчитывает предпросмотр схемы заново."
+  },
+  "{0} textures": {
+    "pl": "{0} tekstur",
+    "de": "{0} Texturen",
+    "ru": "{0} текстур"
+  },
+  "1% low: {0} FPS": {
+    "pl": "1% low: {0} FPS",
+    "de": "1% Low: {0} FPS",
+    "ru": "1% low: {0} FPS"
+  },
+  "Copy diagnostic report to clipboard": {
+    "pl": "Kopiuj raport diagnostyczny do schowka",
+    "de": "Diagnosebericht in die Zwischenablage kopieren",
+    "ru": "Скопировать диагностический отчёт в буфер обмена"
+  },
+  "CPU prepare breakdown": {
+    "pl": "Rozbicie czasu CPU (prepare)",
+    "de": "CPU-Vorbereitungsaufschlüsselung",
+    "ru": "Разбивка времени CPU (prepare)"
+  },
+  "CPU time spent preparing draw lists, culling, occlusion and grass on the last rebuild.": {
+    "pl": "Czas CPU poświęcony na przygotowanie listy rysowania, culling, okluzję i trawę przy ostatniej przebudowie.",
+    "de": "CPU-Zeit für Zeichenlisten, Culling, Verdeckung und Gras beim letzten Neuaufbau.",
+    "ru": "Время CPU на подготовку списков отрисовки, отсечение, окклюзию и траву при последней пересборке."
+  },
+  "Detected {0} GB VRAM (current limit: {1} GB). Older models are released past this limit.": {
+    "pl": "Wykryto {0} GB VRAM (bieżący limit: {1} GB). Po przekroczeniu limitu starsze modele są zwalniane.",
+    "de": "{0} GB VRAM erkannt (aktuelles Limit: {1} GB). Ältere Modelle werden darüber hinaus freigegeben.",
+    "ru": "Обнаружено {0} ГБ VRAM (текущий лимит: {1} ГБ). Свыше лимита старые модели выгружаются."
+  },
+  "Distant trees rendered as flat billboard images.": {
+    "pl": "Odległe drzewa renderowane jako płaskie obrazy (billboardy).",
+    "de": "Entfernte Bäume als flache Billboard-Bilder gerendert.",
+    "ru": "Далёкие деревья, отображаемые как плоские билборды."
+  },
+  "Draw calls": {
+    "pl": "Draw calle",
+    "de": "Draw-Calls",
+    "ru": "Вызовы отрисовки"
+  },
+  "Drawn on screen": {
+    "pl": "Rysowane na ekranie",
+    "de": "Auf dem Bildschirm gezeichnet",
+    "ru": "Отрисовано на экране"
+  },
+  "Estimated frame time outside CPU prepare. Command encoding took {0} ms.": {
+    "pl": "Szacowany czas klatki poza przygotowaniem CPU. Kodowanie poleceń GPU zajęło {0} ms.",
+    "de": "Geschätzte Framezeit außerhalb der CPU-Vorbereitung. Befehlskodierung dauerte {0} ms.",
+    "ru": "Оценка времени кадра вне подготовки CPU. Кодирование команд заняло {0} мс."
+  },
+  "Evict: {0}": {
+    "pl": "Wyrz.: {0}",
+    "de": "Entf.: {0}",
+    "ru": "Выгр.: {0}"
+  },
+  "Grass (clutter + grid)": {
+    "pl": "Trawa (clutter + siatka)",
+    "de": "Gras (Clutter + Raster)",
+    "ru": "Трава (clutter + сетка)"
+  },
+  "Grass (clutter)": {
+    "pl": "Trawa (clutter)",
+    "de": "Gras (Clutter)",
+    "ru": "Трава (clutter)"
+  },
+  "Ground clutter instances placed around the camera.": {
+    "pl": "Instancje trawy (clutter) rozmieszczone wokół kamery.",
+    "de": "Bodenbewuchs-Instanzen rund um die Kamera.",
+    "ru": "Экземпляры травы вокруг камеры."
+  },
+  "Hidden (not sent to GPU)": {
+    "pl": "Ukryte (nie wysłane na GPU)",
+    "de": "Ausgeblendet (nicht an GPU gesendet)",
+    "ru": "Скрыто (не отправлено на GPU)"
+  },
+  "Hidden manually / layer": {
+    "pl": "Ukryte ręcznie / warstwa",
+    "de": "Manuell / Ebene ausgeblendet",
+    "ru": "Скрыто вручную / слоем"
+  },
+  "Hidden: {0}%": {
+    "pl": "Ukryte: {0}%",
+    "de": "Ausgeblendet: {0}%",
+    "ru": "Скрыто: {0}%"
+  },
+  "How many times per second the visible object list was rebuilt.": {
+    "pl": "Ile razy na sekundę lista widocznych obiektów była przebudowywana.",
+    "de": "Wie oft pro Sekunde die Liste sichtbarer Objekte neu aufgebaut wurde.",
+    "ru": "Сколько раз в секунду пересобирался список видимых объектов."
+  },
+  "Impostors (billboards)": {
+    "pl": "Impostory (billboardy)",
+    "de": "Impostoren (Billboards)",
+    "ru": "Импосторы (билборды)"
+  },
+  "Interior and attached sub-models inside buildings.": {
+    "pl": "Wnętrza i dołączone podmodele wewnątrz budynków.",
+    "de": "Innenräume und angehängte Untermodelle in Gebäuden.",
+    "ru": "Интерьеры и вложенные модели внутри зданий."
+  },
+  "Loaded on GPU": {
+    "pl": "W pamięci GPU",
+    "de": "Auf GPU geladen",
+    "ru": "Загружено на GPU"
+  },
+  "Loading queue": {
+    "pl": "Kolejka ładowania",
+    "de": "Ladewarteschlange",
+    "ru": "Очередь загрузки"
+  },
+  "LOD 0 / 1 / 2+": {
+    "pl": "LOD 0 / 1 / 2+",
+    "de": "LOD 0 / 1 / 2+",
+    "ru": "LOD 0 / 1 / 2+"
+  },
+  "Main pass: {0} triangles, Shadow cascades: {1} triangles.": {
+    "pl": "Główny pass: {0} trójkątów, Kaskady cieni: {1} trójkątów.",
+    "de": "Hauptdurchgang: {0} Dreiecke, Schattenkaskaden: {1} Dreiecke.",
+    "ru": "Основной проход: {0} треугольников, Каскады теней: {1} треугольников."
+  },
+  "Model LODs and shared textures currently resident in VRAM.": {
+    "pl": "LOD-y modeli i współdzielone tekstury aktualnie w pamięci VRAM.",
+    "de": "Derzeit im VRAM liegende Modell-LODs und gemeinsame Texturen.",
+    "ru": "LOD моделей и общие текстуры, находящиеся сейчас в VRAM."
+  },
+  "Models still loading from disk, drawn as boxes.": {
+    "pl": "Modele nadal ładowane z dysku, rysowane jako bryły zastępcze.",
+    "de": "Noch von der Festplatte ladende Modelle, als Quader gezeichnet.",
+    "ru": "Модели, ещё загружаемые с диска и отображаемые как коробки."
+  },
+  "Models waiting to load: {0}. CPU occluders rasterized: {1} ({2} triangles).": {
+    "pl": "Modele oczekujące na załadowanie: {0}. Zrasteryzowane occludery CPU: {1} ({2} trójkątów).",
+    "de": "Wartende Modelle: {0}. CPU-Occluder gerastert: {1} ({2} Dreiecke).",
+    "ru": "Ожидают загрузки: {0}. Растеризовано окклюдеров CPU: {1} ({2} треугольников)."
+  },
+  "Occluded by buildings": {
+    "pl": "Zasłonięte przez budynki",
+    "de": "Von Gebäuden verdeckt",
+    "ru": "Перекрыто зданиями"
+  },
+  "Occluded by terrain": {
+    "pl": "Zasłonięte przez teren",
+    "de": "Vom Gelände verdeckt",
+    "ru": "Перекрыто рельефом"
+  },
+  "Occlusion (Terrain + Objects)": {
+    "pl": "Okluzja (teren + obiekty)",
+    "de": "Verdeckung (Gelände + Objekte)",
+    "ru": "Окклюзия (рельеф + объекты)"
+  },
+  "Out of draw distance": {
+    "pl": "Poza zasięgiem widzenia",
+    "de": "Außerhalb der Sichtweite",
+    "ru": "Вне дальности отрисовки"
+  },
+  "Outside camera frustum": {
+    "pl": "Poza kadrem (frustum)",
+    "de": "Außerhalb des Kamerafrustums",
+    "ru": "Вне поля зрения камеры"
+  },
+  "Pack & upload prep": {
+    "pl": "Pakowanie i przygotowanie",
+    "de": "Packen & Upload-Vorbereitung",
+    "ru": "Упаковка и подготовка"
+  },
+  "Pause": {
+    "pl": "Pauza",
+    "de": "Pause",
+    "ru": "Пауза"
+  },
+  "Pause or resume the performance graph": {
+    "pl": "Wstrzymaj lub wznów wykres wydajności",
+    "de": "Leistungsdiagramm pausieren oder fortsetzen",
+    "ru": "Приостановить или возобновить график производительности"
+  },
+  "Performance": {
+    "pl": "Wydajność",
+    "de": "Leistung",
+    "ru": "Производительность"
+  },
+  "Placeholders (loading)": {
+    "pl": "Placeholdery (ładowane)",
+    "de": "Platzhalter (laden)",
+    "ru": "Заглушки (загрузка)"
+  },
+  "Proxies (interiors)": {
+    "pl": "Proxy (wnętrza)",
+    "de": "Proxies (Innenräume)",
+    "ru": "Прокси (интерьеры)"
+  },
+  "Rebuilds: {0}/s": {
+    "pl": "Przebud.: {0}/s",
+    "de": "Neuaufbau: {0}/s",
+    "ru": "Пересборок: {0}/с"
+  },
+  "Render & GPU": {
+    "pl": "Render i GPU",
+    "de": "Render & GPU",
+    "ru": "Рендер и GPU"
+  },
+  "Reset graph and peak timings": {
+    "pl": "Resetuj wykres i wartości szczytowe",
+    "de": "Diagramm und Spitzenwerte zurücksetzen",
+    "ru": "Сбросить график и пиковые значения"
+  },
+  "Resume": {
+    "pl": "Wznów",
+    "de": "Fortsetzen",
+    "ru": "Продолжить"
+  },
+  "Spatial + Frustum": {
+    "pl": "Siatka + Frustum",
+    "de": "Raumgitter + Frustum",
+    "ru": "Сетка + Frustum"
+  },
+  "Terrain: {0}, Roads: {1}, Shadows: {2}": {
+    "pl": "Teren: {0}, Drogi: {1}, Cienie: {2}",
+    "de": "Gelände: {0}, Straßen: {1}, Schatten: {2}",
+    "ru": "Рельеф: {0}, Дороги: {1}, Тени: {2}"
+  },
+  "Textures: {0}, Geometry: {1}, Estimated RT/CSM/Terrain: {2}. Yellow line marks the model memory budget.": {
+    "pl": "Tekstury: {0}, Geometria: {1}, Szacowane RT/CSM/Teren: {2}. Żółta linia oznacza budżet modeli.",
+    "de": "Texturen: {0}, Geometrie: {1}, Geschätzt RT/CSM/Gelände: {2}. Die gelbe Linie zeigt das Modellbudget.",
+    "ru": "Текстуры: {0}, Геометрия: {1}, Оценка RT/CSM/Рельеф: {2}. Жёлтая линия показывает бюджет моделей."
+  },
+  "Too small on screen": {
+    "pl": "Za małe na ekranie",
+    "de": "Zu klein auf dem Bildschirm",
+    "ru": "Слишком мелко на экране"
+  },
+  "Total models evicted from VRAM since start because usage exceeded the budget.": {
+    "pl": "Łączna liczba modeli wyrzuconych z VRAM od startu po przekroczeniu budżetu.",
+    "de": "Gesamtzahl der seit Start wegen Überschreitung des Budgets aus dem VRAM entfernten Modelle.",
+    "ru": "Всего моделей выгружено из VRAM с запуска из-за превышения бюджета."
+  },
+  "Triangles": {
+    "pl": "Trójkąty",
+    "de": "Dreiecke",
+    "ru": "Треугольники"
+  },
+  "Visible: {0}%": {
+    "pl": "Widoczne: {0}%",
+    "de": "Sichtbar: {0}%",
+    "ru": "Видимо: {0}%"
+  },
+  "VRAM": {
+    "pl": "VRAM",
+    "de": "VRAM",
+    "ru": "VRAM"
   }
 }

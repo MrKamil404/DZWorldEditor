@@ -34,10 +34,11 @@ pub enum Tab {
     Output,
     Build,
     History,
+    Performance,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::History, Tab::Details, Tab::Content, Tab::Output, Tab::Build];
+    pub const ALL: [Tab; 9] = [Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::History, Tab::Performance, Tab::Details, Tab::Content, Tab::Output, Tab::Build];
     pub fn name(self) -> &'static str {
         match self {
             Tab::Viewport => "Viewport",
@@ -48,6 +49,7 @@ impl Tab {
             Tab::Output => "Output Log",
             Tab::Build => "Build",
             Tab::History => "History",
+            Tab::Performance => "Performance",
         }
     }
     fn icon(self) -> &'static str {
@@ -60,11 +62,12 @@ impl Tab {
             Tab::Output => icons::TERMINAL_WINDOW,
             Tab::Build => icons::HAMMER,
             Tab::History => icons::CLOCK_COUNTER_CLOCKWISE,
+            Tab::Performance => icons::GAUGE,
         }
     }
     /// Panels without a project have nothing to show, except the view and the content browser.
     fn needs_project(self) -> bool {
-        matches!(self, Tab::Tools | Tab::Outliner | Tab::History | Tab::Details)
+        matches!(self, Tab::Tools | Tab::Outliner | Tab::History | Tab::Performance | Tab::Details)
     }
     fn bottom(self) -> Option<BottomTab> {
         match self {
@@ -112,6 +115,10 @@ pub struct Layout {
     /// The History tab was put beside the Outliner once in a layout saved before there was one;
     /// closed after that, it stays closed.
     pub history_added: bool,
+    /// The Performance tab was put beside History once in a layout saved before there was one;
+    /// closed after that, it stays closed.
+    #[serde(default)]
+    pub perf_added: bool,
 }
 
 impl Default for Layout {
@@ -126,6 +133,7 @@ impl Default for Layout {
             generation: 0,
             dock: None,
             history_added: false,
+            perf_added: false,
         }
     }
 }
@@ -186,7 +194,7 @@ pub fn default_dock(old: &Layout) -> DockState<Tab> {
         if !below.is_empty() { tree.split_below(node, 0.42, below); }
     };
     side(old.tools, vec![Tab::Tools], vec![]);
-    side(old.scene, vec![Tab::Outliner, Tab::History], vec![Tab::Details]);
+    side(old.scene, vec![Tab::Outliner, Tab::History, Tab::Performance], vec![Tab::Details]);
     side(old.content, vec![Tab::Content, Tab::Output, Tab::Build], vec![]);
     if !bottom.is_empty() { tree.split_below(centre, 0.70, bottom); }
     for w in windows { s.add_window(w); }
@@ -201,9 +209,10 @@ fn show_tab(s: &mut DockState<Tab>, tab: Tab) {
     }
     let neighbours: &[Tab] = match tab {
         Tab::Content | Tab::Output | Tab::Build => &[Tab::Content, Tab::Output, Tab::Build],
-        Tab::Outliner => &[Tab::History, Tab::Details],
-        Tab::History => &[Tab::Outliner, Tab::Details],
-        Tab::Details => &[Tab::Outliner, Tab::History],
+        Tab::Outliner => &[Tab::History, Tab::Performance, Tab::Details],
+        Tab::History => &[Tab::Outliner, Tab::Performance, Tab::Details],
+        Tab::Performance => &[Tab::History, Tab::Outliner, Tab::Details],
+        Tab::Details => &[Tab::Outliner, Tab::History, Tab::Performance],
         _ => &[],
     };
     let tree = s.main_surface_mut();
@@ -216,7 +225,7 @@ fn show_tab(s: &mut DockState<Tab>, tab: Tab) {
     let Some((view, _)) = tree.find_tab(&Tab::Viewport) else { return };
     match tab {
         Tab::Tools => { tree.split_left(view, 0.22, vec![tab]); }
-        Tab::Outliner | Tab::History | Tab::Details => { tree.split_right(view, 0.72, vec![tab]); }
+        Tab::Outliner | Tab::History | Tab::Performance | Tab::Details => { tree.split_right(view, 0.72, vec![tab]); }
         _ => { tree.split_below(view, 0.70, vec![tab]); }
     }
 }
@@ -229,9 +238,25 @@ fn add_history(s: &mut DockState<Tab>) {
     if let egui_dock::Node::Leaf { tabs, .. } = &mut s[surface][node] { tabs.push(Tab::History); }
 }
 
+/// Puts the Performance tab beside History (or Outliner) of a layout from before there was one.
+fn add_performance(s: &mut DockState<Tab>) {
+    if s.find_tab(&Tab::Performance).is_some() { return; }
+    let anchor = s.find_tab(&Tab::History).or_else(|| s.find_tab(&Tab::Outliner));
+    let Some((surface, node, pos)) = anchor else { return };
+    if let egui_dock::Node::Leaf { tabs, .. } = &mut s[surface][node] {
+        let idx = (pos.0 + 1).min(tabs.len());
+        tabs.insert(idx, Tab::Performance);
+    }
+}
+
 /// Brings the History tab to the front, for scripts.
 pub fn show_history(app: &mut App) {
     if let Some(s) = &mut app.settings.layout.dock { show_tab(s, Tab::History); }
+}
+
+/// Brings the Performance tab to the front, for scripts.
+pub fn show_performance(app: &mut App) {
+    if let Some(s) = &mut app.settings.layout.dock { show_tab(s, Tab::Performance); }
 }
 
 struct Viewer<'a> {
@@ -289,7 +314,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
         // tools run their bars from edge to edge.
         let margin = match tab {
             Tab::Viewport | Tab::Tools => return None,
-            Tab::Outliner | Tab::History => egui::Margin::symmetric(4, 2),
+            Tab::Outliner | Tab::History | Tab::Performance => egui::Margin::symmetric(4, 2),
             Tab::Details => egui::Margin::symmetric(6, 4),
             _ => egui::Margin::same(4),
         };
@@ -320,6 +345,7 @@ fn tab_ui(app: &mut App, ui: &mut egui::Ui, tab: Tab) {
         Tab::Outliner => crate::panels::outliner_tab(app, ui),
         Tab::Details => crate::panels::details_tab(app, ui),
         Tab::History => crate::history_ui::ui(app, ui),
+        Tab::Performance => crate::perf_ui::ui(app, ui),
         Tab::Content => crate::panels::content_tab(app, ui),
         Tab::Output => {
             app.log_seen = app.log.len();
@@ -337,6 +363,10 @@ pub fn docked(app: &mut App, ctx: &egui::Context) {
     if !app.settings.layout.history_added {
         add_history(&mut state);
         app.settings.layout.history_added = true;
+    }
+    if !app.settings.layout.perf_added {
+        add_performance(&mut state);
+        app.settings.layout.perf_added = true;
     }
     // A tab of the bottom asked for elsewhere (a build shows the Build tab) comes to the front.
     let asked = egui::Id::new("dock_bottom_asked");
@@ -957,7 +987,7 @@ mod tests {
     fn panels_an_older_version_had_elsewhere_start_there() {
         let old = Layout { tools: Dock::Right, scene: Dock::Window, content: Dock::Hidden, ..Default::default() };
         let s = default_dock(&old);
-        assert_eq!(tabs(&s), vec![Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::History, Tab::Details]);
+        assert_eq!(tabs(&s), vec![Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::History, Tab::Performance, Tab::Details]);
         assert_eq!(s.surfaces_count(), 2, "the outliner and details float in a window");
     }
 
@@ -995,6 +1025,18 @@ mod tests {
         assert_eq!(tabs(&s), Tab::ALL.to_vec());
         assert_eq!(s.find_tab(&Tab::History).map(|(a, b, _)| (a, b)), Some((surface, node)));
         assert!(matches!(&s[surface][node], egui_dock::Node::Leaf { active, .. } if active.0 == 0), "the outliner stays in front");
+    }
+
+    #[test]
+    fn a_layout_from_before_performance_gets_it_beside_history() {
+        let mut s = default_dock(&Layout::default());
+        let at = s.find_tab(&Tab::Performance).unwrap();
+        s.remove_tab(at);
+        let (surface, node, _) = s.find_tab(&Tab::History).unwrap();
+        add_performance(&mut s);
+        add_performance(&mut s);
+        assert_eq!(tabs(&s), Tab::ALL.to_vec());
+        assert_eq!(s.find_tab(&Tab::Performance).map(|(a, b, _)| (a, b)), Some((surface, node)));
     }
 
     #[test]

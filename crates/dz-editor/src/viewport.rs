@@ -20,6 +20,36 @@ use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[derive(Default, Clone, Copy, Debug)]
+pub struct CullingStats {
+    pub total_objects: usize,
+    pub drawn_meshes: usize,
+    pub lod0: usize,
+    pub lod1: usize,
+    pub lod2_plus: usize,
+    pub drawn_impostors: usize,
+    pub drawn_proxies: usize,
+    pub drawn_boxes: usize,
+    pub drawn_clutter: usize,
+    pub hidden_manual: usize,
+    pub culled_range: usize,
+    pub culled_frustum: usize,
+    pub culled_small: usize,
+    pub occluded_terrain: usize,
+    pub occluded_objects: usize,
+    pub occluders: usize,
+    pub occluder_tris: usize,
+}
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct PrepareTimings {
+    pub total_ms: f32,
+    pub frustum_ms: f32,
+    pub occlusion_ms: f32,
+    pub clutter_ms: f32,
+    pub pack_ms: f32,
+}
+
 #[derive(Default)]
 pub struct ViewCache {
     pub draw: ObjectDraw,
@@ -36,21 +66,26 @@ pub struct ViewCache {
     /// Which models are plants.
     plants: Vec<bool>,
     /// Where no grass grows round the camera, and what that was worked out for: a camera that
-    /// only turns keeps it.
-    bare: Option<(BareKey, Vec<bool>)>,
+    /// moves within the padded area keeps it without rebuilding.
+    bare: Option<(BareKey, [i32; 2], i32, Vec<bool>)>,
     frames_since: u32,
+    still_frames: u32,
     toggles: Option<(bool, bool, Shading, i32, bool, u32, i32, u64, bool, (u64, u64), bool, u64)>,
     /// Objects left out of the last view because terrain or other objects hide them.
     pub occluded: usize,
     /// Objects whose geometry hid others in the last view.
     pub occluders: usize,
+    pub culling: CullingStats,
+    pub timings: PrepareTimings,
+    pub rebuild_times: std::collections::VecDeque<std::time::Instant>,
+    pub last_frame_rebuilt: bool,
     /// The terrain horizon of the last view, with the terrain revision it was taken from:
     /// a view that only turns keeps it.
     horizon: Option<(u64, crate::occlusion::Horizon)>,
 }
 
-/// Camera in whole metres, range, objects, height, shapes of the models loaded, generated roads.
-type BareKey = ([i32; 3], u64, u64, usize, u64);
+/// Grass range, objects rev, height rev, pick meshes count, generated roads rev.
+type BareKey = (i32, u64, u64, usize, u64);
 
 impl ViewCache {
     /// Makes the next frame rebuild the draw list.
@@ -863,12 +898,15 @@ const SELECT_TINT: [f32; 4] = [1.0, 0.55, 0.05, 1.0];
 const EVENT_TINT: [f32; 4] = [1.0, 0.8, 0.35, 1.0];
 
 /// Triangles of nearby buildings and rocks drawn on the CPU each time the 3D view's object
-/// list is rebuilt, to find what they hide.
+/// list is rebuilt, to find what they hide (lowered during fast camera movement).
 const OCCLUDER_TRIANGLES: usize = 120_000;
+const OCCLUDER_TRIANGLES_FAST: usize = 45_000;
+/// Extra padding around the grass exclusion grid so small camera moves reuse it.
+const BARE_PAD: i32 = 20;
 /// How much wider than the 3D view its object list is made, in radians, and how far the
 /// camera may turn (as 2 - 2 cos of the angle) before the list is made again.
-const VIEW_MARGIN: f32 = 0.09;
-const TURN_REBUILD: f32 = 0.0027;
+const VIEW_MARGIN: f32 = 0.15;
+const TURN_REBUILD: f32 = 0.008;
 
 /// Rebuilds the object draw list when something visible changed.
 fn prepare_objects(app: &mut App, v: &View, top: bool) -> ObjectDraw {
@@ -919,14 +957,23 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     }
     let toggles = (app.show_grass, app.show_shadows, if top { app.shading2 } else { app.shading3 }, shadow_range as i32, app.grass_under_objects, world.holes_rev, (app.settings.grass_ground_color * 100.0) as i32, ghost_version, app.show_proxies, (app.proxies.rev, app.net.rev), app.settings.occlusion && !app.camera_under, walk_door_sig);
     let toggled = cache.toggles != Some(toggles);
+    let mut moving_fast = false;
     let moved = toggled || if v.ortho {
         let margin = v.rect.width().min(v.rect.height()) * v.mpp * 0.2;
         [cache.eye[0] - v.eye[0], cache.eye[2] - v.eye[2]].iter().any(|d| d.abs() > margin) || (cache.mpp - v.mpp).abs() > 0.06 * v.mpp
     } else {
-        // The list is made for a view a little wider than the real one, so it can turn a few
-        // degrees before the list has to be made again.
+        // The list is made for a view wider than the real one, so it stays valid while panning or
+        // turning; while flying fast we relax the shift threshold and snap back once stopped.
         let turned = dot(sub(cache.forward, v.forward), sub(cache.forward, v.forward)) > TURN_REBUILD;
-        shift > 4.0 || turned || cache.lens != [v.tan_half_fov, v.aspect]
+        let move_thresh = (app.camera.speed * 0.08).clamp(4.0, 14.0);
+        if shift > 6.0 {
+            moving_fast = true;
+            cache.still_frames = 0;
+        } else {
+            cache.still_frames = cache.still_frames.saturating_add(1);
+        }
+        let settle_rebuild = cache.still_frames == 2 && shift > 2.0;
+        shift > move_thresh || turned || settle_rebuild || cache.lens != [v.tan_half_fov, v.aspect]
     };
     // Take only a brief lock to check freshness and snapshot renderer metadata, releasing the
     // mutex before CPU occlusion, object gathering, and clutter placement run.
@@ -937,11 +984,14 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         let loaded = if outlines { 0 } else { r.loaded_count() + app.pick_meshes.len() };
         cache.frames_since += 1;
         let fresh = cache.rev == world.objects.revision && cache.selection_rev == app.selection_rev && !moved && !(loaded != cache.loaded && cache.frames_since > 12);
-        if fresh && cache.draw.instances.capacity() + cache.draw.boxes.capacity() + cache.draw.impostors.capacity() > 0 {
+        if fresh && cache.toggles.is_some() {
+            cache.last_frame_rebuilt = false;
             return cache.draw.clone();
         }
         (loaded, r.snapshot())
     };
+    let t_start = std::time::Instant::now();
+    cache.last_frame_rebuilt = true;
     cache.frames_since = 0;
     cache.toggles = Some(toggles);
     cache.rev = world.objects.revision;
@@ -951,6 +1001,11 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     cache.lens = [v.tan_half_fov, v.aspect];
     cache.mpp = v.mpp;
     cache.loaded = loaded;
+    let now_inst = std::time::Instant::now();
+    cache.rebuild_times.push_back(now_inst);
+    while cache.rebuild_times.front().is_some_and(|t| now_inst.duration_since(*t).as_secs_f32() > 1.0) {
+        cache.rebuild_times.pop_front();
+    }
     app.road_joins.update(&world.objects, |p| app.db.get(p));
     let joins = &app.road_joins;
     while cache.infos.len() < world.objects.models.len() {
@@ -972,20 +1027,67 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
 
     let mut boxes = Vec::new();
     let mut instances: ModelMap<(u32, u8), Vec<f32>> = Default::default();
+    let mut min_dist: ModelMap<(u32, u8), f32> = Default::default();
     let mut impostors = Vec::new();
-    let mut shadow: ModelMap<(u32, u8), Vec<f32>> = Default::default();
+    let mut shadow_cascades: [ModelMap<(u32, u8), Vec<f32>>; 3] = Default::default();
+    let (casc_radii, _casc_splits) = cascade_radii_splits(shadow_range);
+    let show_shadows = app.show_shadows;
+    // Helper to record an instance into the appropriate CSM cascade buckets based on distance & size.
+    let mut push_shadow = |m0: u32, want: u8, last: u8, d: f32, size: f32, placed_m: &[[f32; 3]; 3], at: V3, tint: [f32; 4], shadow_triangles: &mut i64, force_last: bool| {
+        if !show_shadows || d >= shadow_range || *shadow_triangles <= 0 {
+            return;
+        }
+        let margin = (size * 1.5).min(36.0);
+        // Cascade 0: near, full caster detail.
+        if d <= casc_radii[0] * 1.6 + margin {
+            let target_lod = if force_last { last } else { want.saturating_add(1).min(last) };
+            if let Some((lod, n)) = renderer.best_lod(m0, target_lod) {
+                *shadow_triangles -= n as i64;
+                write_instance(shadow_cascades[0].entry((m0, lod)).or_default(), placed_m, at, tint);
+            }
+        }
+        // Cascade 1: mid, skip tiny props (< 0.8 m).
+        if size >= 0.8 && d <= casc_radii[1] * 1.6 + margin {
+            let target_lod = if force_last { last } else { want.saturating_add(1).min(last) };
+            if let Some((lod, n)) = renderer.best_lod(m0, target_lod) {
+                *shadow_triangles -= n as i64;
+                write_instance(shadow_cascades[1].entry((m0, lod)).or_default(), placed_m, at, tint);
+            }
+        }
+        // Cascade 2: far, skip small objects (< 3.0 m), use coarsest LOD.
+        if size >= 3.0 && d <= casc_radii[2] * 1.65 + margin {
+            if let Some((lod, n)) = renderer.best_lod(m0, last) {
+                *shadow_triangles -= n as i64;
+                write_instance(shadow_cascades[2].entry((m0, lod)).or_default(), placed_m, at, tint);
+            }
+        }
+    };
     // Objects drawn as impostors can still cast shadows, within this many triangles.
     let mut shadow_triangles: i64 = 6_000_000;
-    let mut occluded = 0usize;
-    let mut occluders = 0usize;
+    let mut cstats = CullingStats { total_objects: world.objects.len(), ..Default::default() };
+    let frustum_ms;
+    let mut occlusion_ms = 0.0f32;
+    let mut clutter_ms = 0.0f32;
     let mut horizon_kept = None;
+    let record_mesh = |m0: u32, lod: u8, d: f32, cstats: &mut CullingStats, min_dist: &mut ModelMap<(u32, u8), f32>| {
+        cstats.drawn_meshes += 1;
+        match lod {
+            0 => cstats.lod0 += 1,
+            1 => cstats.lod1 += 1,
+            _ => cstats.lod2_plus += 1,
+        }
+        let e = min_dist.entry((m0, lod)).or_insert(f32::MAX);
+        if d < *e { *e = d; }
+    };
     if v.ortho && app.settings.top_models && v.mpp < 1.5 {
         // Close up the top view shows the models themselves from above, as a drone would.
         let half = (v.rect.width().max(v.rect.height()) * v.mpp * 0.75).max(10.0);
         let (ex, ez) = (v.eye[0], v.eye[2]);
         let mut triangles_left: i64 = 8_000_000;
+        let t_f = std::time::Instant::now();
         world.objects.for_each_in(ex - half, ez - half, ex + half, ez + half, |id, o| {
             if !world.object_visible(o) || app.hidden_objects.contains(&id) {
+                cstats.hidden_manual += 1;
                 return;
             }
             let info = &infos[o.model as usize];
@@ -1004,6 +1106,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                 if let Some((lod, n)) = renderer.best_lod(m0, want).filter(|_| triangles_left > 0) {
                     triangles_left -= n as i64;
                     write_instance(instances.entry((m0, lod)).or_default(), &placed_m, at, tint);
+                    record_mesh(m0, lod, 0.0, &mut cstats, &mut min_dist);
                     if lod != want {
                         requests.push((m0, want));
                     }
@@ -1013,7 +1116,10 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             }
             let tint = if sel { SELECT_TINT } else { tints[o.model as usize] };
             write_box(&mut boxes, o, doc.height_range[1] + 5.0, info, tint, (v.mpp * 2.0).max(0.2));
+            cstats.drawn_boxes += 1;
         });
+        cstats.culled_range = cstats.total_objects.saturating_sub(cstats.drawn_meshes + cstats.drawn_boxes + cstats.hidden_manual);
+        frustum_ms = t_f.elapsed().as_secs_f32() * 1000.0;
     } else if v.ortho {
         // Top view: footprints, thinned out when zoomed far out.
         let half = (v.rect.width().max(v.rect.height()) * v.mpp * 0.75).max(10.0);
@@ -1021,17 +1127,23 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         let keep = (v.mpp / 2.5).floor().max(1.0) as u32;
         let min_size = (v.mpp * 2.0).max(0.2);
         boxes.reserve(1 << 16);
+        let t_f = std::time::Instant::now();
         world.objects.for_each_in(ex - half, ez - half, ex + half, ez + half, |id, o| {
             if !world.object_visible(o) || app.hidden_objects.contains(&id) {
+                cstats.hidden_manual += 1;
                 return;
             }
             let sel = selection.contains(&id);
             if !sel && (keep > 1 && id % keep != 0) {
+                cstats.culled_small += 1;
                 return;
             }
             let tint = if sel { SELECT_TINT } else { tints[o.model as usize] };
             write_box(&mut boxes, o, doc.height_range[1] + 5.0, &infos[o.model as usize], tint, min_size);
+            cstats.drawn_boxes += 1;
         });
+        cstats.culled_range = cstats.total_objects.saturating_sub(cstats.drawn_boxes + cstats.hidden_manual + cstats.culled_small);
+        frustum_ms = t_f.elapsed().as_secs_f32() * 1000.0;
     } else {
         let range = app.settings.draw_distance;
         let (kx, kz) = grid_key(v.eye[0], v.eye[2]);
@@ -1059,10 +1171,13 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             }
             _ => occlusion.then(|| crate::occlusion::Horizon::new(&world.height, eye, range)),
         };
+        let horizon_margin = horizon.as_ref().map_or(0.0, |h| h.move_margin(eye));
         let mut depth = occlusion.then(|| crate::occlusion::DepthBuffer::new(&wide, 256));
         // Drawing occluders on the CPU is worth it only up to a point; past it the GPU is
-        // quicker at drawing what they would have hidden.
-        let mut occluder_triangles_left: usize = OCCLUDER_TRIANGLES;
+        // quicker at drawing what they would have hidden. Lowered during fast camera movement.
+        let occ_cap = if moving_fast { OCCLUDER_TRIANGLES_FAST } else { OCCLUDER_TRIANGLES };
+        let mut occluder_triangles_left: usize = occ_cap;
+        let t_f = std::time::Instant::now();
         let mut order: Vec<(i32, i32, i32)> = Vec::with_capacity(((2 * cells + 1) * (2 * cells + 1)) as usize);
         for gz in kz - cells..=kz + cells {
             for gx in kx - cells..=kx + cells {
@@ -1070,48 +1185,80 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             }
         }
         order.sort_unstable();
+        let mut cells_in_frustum_objs = 0usize;
+        let mut frustum_cell_objs = 0usize;
         order.retain(|&(_, gx, gz)| {
+            let cell = world.objects.cell((gx, gz));
+            if cell.is_empty() {
+                return false;
+            }
             let (cx0, cz0) = (gx as f32 * GRID_CELL, gz as f32 * GRID_CELL);
             // Large meshes (water tiles, dams, bridges) can extend past their grid cell.
             const CELL_MARGIN: f32 = 80.0;
-            !world.objects.cell((gx, gz)).is_empty() && !crate::camera::box_outside(&planes, [cx0 - CELL_MARGIN, hl, cz0 - CELL_MARGIN], [cx0 + GRID_CELL + CELL_MARGIN, hh, cz0 + GRID_CELL + CELL_MARGIN])
+            if crate::camera::box_outside(&planes, [cx0 - CELL_MARGIN, hl, cz0 - CELL_MARGIN], [cx0 + GRID_CELL + CELL_MARGIN, hh, cz0 + GRID_CELL + CELL_MARGIN]) {
+                frustum_cell_objs += cell.len();
+                return false;
+            }
+            cells_in_frustum_objs += cell.len();
+            true
         });
+        cstats.culled_frustum += frustum_cell_objs;
+        cstats.culled_range += cstats.total_objects.saturating_sub(cells_in_frustum_objs + frustum_cell_objs);
         // Where each object stands is worked out on all cores, cell by cell; the budgets below
         // then go through them in order, nearest cells first.
         let hidden = &app.hidden_objects;
-        let found: Vec<Vec<Listed>> = order.par_iter().map(|&(_, gx, gz)| {
-            world.objects.cell((gx, gz)).iter().filter_map(|&id| {
-                    let o = world.objects.get(id)?;
-                    if !world.object_visible(o) || hidden.contains(&id) {
-                        return None;
-                    }
-                    let walk_split = walk_door_objs.contains(&id);
-                    let info = &infos[o.model as usize];
-                    let y = ObjectStore::origin_y(o, &world.height);
-                    let (dx, dy, dz) = (o.x - eye[0], y - eye[1], o.z - eye[2]);
-                    let d = (dx * dx + dy * dy + dz * dz).sqrt();
-                    let size = if info.known { (info.max[1] - info.min[1]).max(info.max[0] - info.min[0]).max(info.max[2] - info.min[2]) * o.scale } else { 2.0 };
-                    if d > range || size / d < 0.0035 {
-                        return None;
-                    }
-                    let sel = selection.contains(&id);
-                    let tint = if sel { SELECT_TINT } else { [1.0, 1.0, 1.0, 0.0] };
-                    let (placed_m, y) = placed_matrix(o, &infos[o.model as usize], &world.height, y);
-                    let (placed_m, at) = joins.apply(id, info, placed_m, [o.x, y, o.z]);
-                    let (centre, reach) = if info.known {
-                        let mid = [(info.min[0] + info.max[0]) * 0.5, (info.min[1] + info.max[1]) * 0.5, (info.min[2] + info.max[2]) * 0.5];
-                        let c = std::array::from_fn::<f32, 3, _>(|k| at[k] + placed_m[0][k] * mid[0] + placed_m[1][k] * mid[1] + placed_m[2][k] * mid[2]);
-                        (c, dot(sub(info.max, info.min), sub(info.max, info.min)).sqrt() * 0.5 * o.scale + 1.0)
-                    } else {
-                        (at, 3.0)
-                    };
-                    let seen = !planes.iter().any(|p| p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3] < -reach * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt());
-                    (seen || d < shadow_range).then_some(Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split })
-            }).collect()
+        let cell_results: Vec<(Vec<Listed>, usize, usize, usize, usize)> = order.par_iter().map(|&(_, gx, gz)| {
+            let mut out = Vec::new();
+            let (mut n_hid, mut n_rng, mut n_sml, mut n_fru) = (0usize, 0usize, 0usize, 0usize);
+            for &id in world.objects.cell((gx, gz)) {
+                let Some(o) = world.objects.get(id) else { continue };
+                if !world.object_visible(o) || hidden.contains(&id) {
+                    n_hid += 1;
+                    continue;
+                }
+                let walk_split = walk_door_objs.contains(&id);
+                let info = &infos[o.model as usize];
+                let y = ObjectStore::origin_y(o, &world.height);
+                let (dx, dy, dz) = (o.x - eye[0], y - eye[1], o.z - eye[2]);
+                let d = (dx * dx + dy * dy + dz * dz).sqrt();
+                let size = if info.known { (info.max[1] - info.min[1]).max(info.max[0] - info.min[0]).max(info.max[2] - info.min[2]) * o.scale } else { 2.0 };
+                if d > range {
+                    n_rng += 1;
+                    continue;
+                }
+                if size / d < 0.0035 {
+                    n_sml += 1;
+                    continue;
+                }
+                let sel = selection.contains(&id);
+                let tint = if sel { SELECT_TINT } else { [1.0, 1.0, 1.0, 0.0] };
+                let (placed_m, y) = placed_matrix(o, info, &world.height, y);
+                let (placed_m, at) = joins.apply(id, info, placed_m, [o.x, y, o.z]);
+                let (centre, reach) = if info.known {
+                    let mid = [(info.min[0] + info.max[0]) * 0.5, (info.min[1] + info.max[1]) * 0.5, (info.min[2] + info.max[2]) * 0.5];
+                    let c = std::array::from_fn::<f32, 3, _>(|k| at[k] + placed_m[0][k] * mid[0] + placed_m[1][k] * mid[1] + placed_m[2][k] * mid[2]);
+                    (c, dot(sub(info.max, info.min), sub(info.max, info.min)).sqrt() * 0.5 * o.scale + 1.0)
+                } else {
+                    (at, 3.0)
+                };
+                let seen = !planes.iter().any(|p| p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3] < -reach * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt());
+                if seen || d < shadow_range {
+                    out.push(Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split });
+                } else {
+                    n_fru += 1;
+                }
+            }
+            (out, n_hid, n_rng, n_sml, n_fru)
         }).collect();
+        frustum_ms = t_f.elapsed().as_secs_f32() * 1000.0;
+        let t_occ = std::time::Instant::now();
         {
-            {
-                for Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split } in found.into_iter().flatten() {
+            for (list, n_hid, n_rng, n_sml, n_fru) in cell_results {
+                cstats.hidden_manual += n_hid;
+                cstats.culled_range += n_rng;
+                cstats.culled_small += n_sml;
+                cstats.culled_frustum += n_fru;
+                for Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split } in list {
                     let info = &infos[o.model as usize];
                     let (m0, m1) = (o.model, renderer.impostor_layers.get(&o.model));
                     // Buildings with open/animating doors are drawn dynamically by `append_walk_objects`,
@@ -1127,6 +1274,9 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                                         Some((plod, pn)) => {
                                             triangles_left -= pn as i64;
                                             write_instance(instances.entry((id, plod)).or_default(), &axes, pat, tint);
+                                            cstats.drawn_proxies += 1;
+                                            let e = min_dist.entry((id, plod)).or_insert(f32::MAX);
+                                            if d < *e { *e = d; }
                                             if plod != want { proxy_requests.push((p.model, want)); }
                                         }
                                         None => proxy_requests.push((p.model, want)),
@@ -1138,17 +1288,11 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     }
                     // Out of the view, it only casts its shadow into it.
                     if !seen {
-                        if d < shadow_range && app.show_shadows {
-                            // The LOD it would cast with if it were seen: next to the camera a
-                            // coarse one would throw a blurred shadow into the view.
-                            let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
-                            let step = near * (size / 12.0).clamp(0.6, 3.0);
-                            let want = if d < step { 0 } else { ((d / step).log2().floor() as u8).saturating_add(1) }.min(12).min(last);
-                            if let Some((lod, n)) = renderer.best_lod(m0, want.saturating_add(1).min(last)).filter(|_| shadow_triangles > 0) {
-                                shadow_triangles -= n as i64;
-                                write_instance(shadow.entry((m0, lod)).or_default(), &placed_m, at, tint);
-                            }
-                        }
+                        cstats.culled_frustum += 1;
+                        let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
+                        let step = near * (size / 12.0).clamp(0.6, 3.0);
+                        let want = if d < step { 0 } else { ((d / step).log2().floor() as u8).saturating_add(1) }.min(12).min(last);
+                        push_shadow(m0, want, last, d, size, &placed_m, at, tint, &mut shadow_triangles, false);
                         continue;
                     }
                     // Hidden behind the terrain or the objects before it: left out, though it
@@ -1156,17 +1300,16 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     if !sel && info.known {
                         let top = y + info.max[1] * o.scale;
                         let radius = (info.max[0] - info.min[0]).hypot(info.max[2] - info.min[2]) * 0.5 * o.scale;
-                        let behind_terrain = horizon.as_mut().is_some_and(|h| h.hides(&world.height, o.x, o.z, top, radius));
-                        let behind_objects = !behind_terrain && depth.as_ref().is_some_and(|b| b.hides(&crate::occlusion::box_corners(info.min, info.max, &placed_m, at)));
+                        let behind_terrain = horizon.as_mut().is_some_and(|h| h.hides_with_margin(&world.height, o.x, o.z, top, radius, horizon_margin));
+                        let behind_objects = !behind_terrain && depth.as_mut().is_some_and(|b| b.hides(&crate::occlusion::box_corners(info.min, info.max, &placed_m, at)));
                         if behind_terrain || behind_objects {
-                            occluded += 1;
-                            if d < shadow_range && app.show_shadows {
-                                let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
-                                if let Some((lod, n)) = renderer.best_lod(m0, last).filter(|_| shadow_triangles > 0) {
-                                    shadow_triangles -= n as i64;
-                                    write_instance(shadow.entry((m0, lod)).or_default(), &placed_m, at, tint);
-                                }
+                            if behind_terrain {
+                                cstats.occluded_terrain += 1;
+                            } else {
+                                cstats.occluded_objects += 1;
                             }
+                            let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
+                            push_shadow(m0, last, last, d, size, &placed_m, at, tint, &mut shadow_triangles, true);
                             continue;
                         }
                     }
@@ -1177,7 +1320,8 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                         if d < 600.0 && size >= 4.0 && size / d.max(1.0) > 0.04 && n <= occluder_triangles_left && !plants.get(m0 as usize).copied().unwrap_or(false) {
                             occluder_triangles_left -= n;
                             buf.draw(tris, &placed_m, at);
-                            occluders += 1;
+                            cstats.occluders += 1;
+                            cstats.occluder_tris += n;
                         }
                     }
                     let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
@@ -1194,29 +1338,29 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                                 no_billboard_left -= n as i64;
                             }
                             write_instance(instances.entry((m0, lod)).or_default(), &placed_m, at, tint);
+                            record_mesh(m0, lod, d, &mut cstats, &mut min_dist);
                             // What the building holds, as the game shows it close up.
                             if show_proxies && d < PROXY_RANGE {
                                 if let Some(list) = app.proxies.get(&world.objects.models[m0 as usize].path, &app.db, &app.ctx) {
                                     for p in list.iter() {
-                                        let (axes, at) = crate::proxies::place(&placed_m, at, p);
+                                        let (axes, pat) = crate::proxies::place(&placed_m, at, p);
                                         let id = PROXY_BASE + p.model;
-                                        let want = if d < 40.0 { 0 } else if d < 90.0 { 1 } else { 2 }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
-                                        match renderer.best_lod(id, want).filter(|_| triangles_left > 0) {
+                                        let pwant = if d < 40.0 { 0 } else if d < 90.0 { 1 } else { 2 }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
+                                        match renderer.best_lod(id, pwant).filter(|_| triangles_left > 0) {
                                             Some((plod, pn)) => {
                                                 triangles_left -= pn as i64;
-                                                write_instance(instances.entry((id, plod)).or_default(), &axes, at, tint);
-                                                if plod != want { proxy_requests.push((p.model, want)); }
+                                                write_instance(instances.entry((id, plod)).or_default(), &axes, pat, tint);
+                                                cstats.drawn_proxies += 1;
+                                                let e = min_dist.entry((id, plod)).or_insert(f32::MAX);
+                                                if d < *e { *e = d; }
+                                                if plod != pwant { proxy_requests.push((p.model, pwant)); }
                                             }
-                                            None => proxy_requests.push((p.model, want)),
+                                            None => proxy_requests.push((p.model, pwant)),
                                         }
                                     }
                                 }
                             }
-                            if d < shadow_range {
-                                // Shadows are cast by the next coarser LOD when it is there.
-                                let caster = renderer.best_lod(m0, want.saturating_add(1).min(last)).map_or(lod, |l| l.0);
-                                write_instance(shadow.entry((m0, caster)).or_default(), &placed_m, at, tint);
-                            }
+                            push_shadow(m0, want, last, d, size, &placed_m, at, tint, &mut shadow_triangles, false);
                             if lod != want {
                                 requests.push((m0, want));
                             }
@@ -1243,10 +1387,10 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                                     Some((plod, pn)) => {
                                         triangles_left -= pn as i64;
                                         write_instance(instances.entry((id, plod)).or_default(), &axes, pat, tint);
-                                        if d < shadow_range && app.show_shadows && shadow_triangles > 0 {
-                                            shadow_triangles -= pn as i64;
-                                            write_instance(shadow.entry((id, plod)).or_default(), &axes, pat, tint);
-                                        }
+                                        cstats.drawn_proxies += 1;
+                                        let e = min_dist.entry((id, plod)).or_insert(f32::MAX);
+                                        if d < *e { *e = d; }
+                                        push_shadow(id, plod, plod, d, size, &axes, pat, tint, &mut shadow_triangles, false);
                                         if plod != pwant { proxy_requests.push((p.model, pwant)); }
                                     }
                                     None => proxy_requests.push((p.model, pwant)),
@@ -1255,23 +1399,21 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                             continue;
                         }
                     }
-                    if d < shadow_range && app.show_shadows {
-                        if let Some((lod, n)) = renderer.best_lod(m0, want).filter(|_| shadow_triangles > 0) {
-                            shadow_triangles -= n as i64;
-                            write_instance(shadow.entry((m0, lod)).or_default(), &placed_m, at, tint);
-                        }
-                    }
+                    push_shadow(m0, want, last, d, size, &placed_m, at, tint, &mut shadow_triangles, false);
                     if let Some(layer) = m1 {
                         if let Some(fit) = app.impostor_fits.get(&m0) {
                             impostors.extend_from_slice(&[o.x, y, o.z, fit[0] * o.scale, fit[1] * o.scale, fit[2] * o.scale, *layer as f32, 0.0]);
+                            cstats.drawn_impostors += 1;
                             continue;
                         }
                     }
                     // Not loaded yet, or nothing to show.
                     write_box(&mut boxes, o, y, info, if sel { SELECT_TINT } else { tints[o.model as usize] }, 0.3);
+                    cstats.drawn_boxes += 1;
                 }
             }
         }
+        occlusion_ms = t_occ.elapsed().as_secs_f32() * 1000.0;
         horizon_kept = horizon.map(|h| (height_rev, h));
     }
     // The objects of the event groups of the mission, where the events would place them.
@@ -1318,8 +1460,15 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             Some((lod, _)) => {
                 write_instance(instances.entry((p.key, lod)).or_default(), &unturned, at, [1.0, 1.0, 1.0, 0.0]);
                 // Bridges throw shadows; roads lie flat.
-                if p.lies == crate::models::Lies::Solid && (at[0] - v.eye[0]).hypot(at[2] - v.eye[2]) < shadow_range + p.radius {
-                    write_instance(shadow.entry((p.key, lod)).or_default(), &unturned, at, [1.0, 1.0, 1.0, 0.0]);
+                if show_shadows && p.lies == crate::models::Lies::Solid {
+                    let nd = (at[0] - v.eye[0]).hypot(at[2] - v.eye[2]);
+                    if nd < shadow_range + p.radius {
+                        for ci in 0..3 {
+                            if nd <= casc_radii[ci] * 1.6 + p.radius {
+                                write_instance(shadow_cascades[ci].entry((p.key, lod)).or_default(), &unturned, at, [1.0, 1.0, 1.0, 0.0]);
+                            }
+                        }
+                    }
                 }
             }
             None => net_requests.push((p.key, p.mesh.clone(), p.textures.clone(), p.materials.clone(), p.lies)),
@@ -1359,6 +1508,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     // Ground clutter on a grid, thinned with distance like the game's clutter range.
     let mut clutter_requests: Vec<(u32, u8)> = Vec::new();
     if !v.ortho && app.show_grass && !app.clutter_models.is_empty() {
+        let t_cl = std::time::Instant::now();
         let resolved = dz_core::world_preview::ResolvedMapConfig::of(&world.meta);
         let (range_f, grid_step) = match app.settings.grass_range_source {
             crate::settings::GrassRangeSource::Editor => (app.settings.grass_range.clamp(15.0, 400.0), 1.0_f32),
@@ -1379,18 +1529,25 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                 let i = (py * s.width + px) * 3;
                 [s.data[i] as f32 / 255.0, s.data[i + 1] as f32 / 255.0, s.data[i + 2] as f32 / 255.0, -ground]
             };
-            // The game keeps clutter off roads: (x, z, sin, cos, half width, half length).
-            // Grass is ruled out cell by cell, one metre to a cell.
-            let side = (2 * (range_m + 3) + 1) as usize;
-            let (ox, oz) = (ex - range_m - 3, ez - range_m - 3);
-            let bare_key: BareKey = ([ex, ez, range_m], world.objects.revision, renderer.height_rev, app.pick_meshes.len(), app.net.rev);
-            let kept = cache.bare.take().filter(|(k, _)| *k == bare_key && !toggled);
+            // The game keeps clutter off roads: ruled out cell by cell (1 m) with a padded grid
+            // so moving up to `BARE_PAD` metres reuses the cached mask without rebuilding.
+            let bare_key: BareKey = (range_m, world.objects.revision, renderer.height_rev, app.pick_meshes.len(), app.net.rev);
+            let kept = cache.bare.take().filter(|(k, c, _, _)| {
+                *k == bare_key && !toggled && (ex - c[0]).abs() <= BARE_PAD && (ez - c[1]).abs() <= BARE_PAD
+            });
             let same_place = kept.is_some();
-            let mut blocked = kept.map_or_else(|| vec![false; side * side], |(_, b)| b);
-            let reach = range_f + 40.0;
+            let (center, side, mut blocked) = match kept {
+                Some((_, c, s, b)) => (c, s as usize, b),
+                None => {
+                    let s = (2 * (range_m + BARE_PAD + 3) + 1) as usize;
+                    ([ex, ez], s, vec![false; s * s])
+                }
+            };
+            let (ox, oz) = (center[0] - (side as i32 / 2), center[1] - (side as i32 / 2));
+            let reach = (range_m + BARE_PAD) as f32 + 40.0;
             let under_objects = app.grass_under_objects;
             let meshes = &app.pick_meshes;
-            if !same_place { world.objects.for_each_in(v.eye[0] - reach, v.eye[2] - reach, v.eye[0] + reach, v.eye[2] + reach, |_, o| {
+            if !same_place { world.objects.for_each_in(center[0] as f32 - reach, center[1] as f32 - reach, center[0] as f32 + reach, center[1] as f32 + reach, |_, o| {
                 if !world.object_visible(o) {
                     return;
                 }
@@ -1552,18 +1709,25 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                 }
                 triangles_left -= n as i64;
                 instances.entry((CLUTTER_BASE + model, lod)).or_default().extend_from_slice(&clump);
+                cstats.drawn_clutter += 1;
             }
-            cache.bare = Some((bare_key, blocked));
+            cache.bare = Some((bare_key, center, side as i32, blocked));
         }
+        clutter_ms = t_cl.elapsed().as_secs_f32() * 1000.0;
     }
+    let t_pack = std::time::Instant::now();
     clutter_requests.sort_unstable();
     clutter_requests.dedup();
     let mut flat = Vec::with_capacity(instances.values().map(|v| v.len()).sum());
     let mut groups = Vec::with_capacity(instances.len());
-    // Markings over the generated roads come after them: see-through faces keep no depth, so
-    // what is drawn later lies on top.
+    // Markings over the generated roads come after them; otherwise sort front-to-back by each
+    // group's nearest instance distance to maximize hardware Early-Z rejection on the GPU.
     let mut ordered: Vec<_> = instances.into_iter().collect();
-    ordered.sort_by_key(|((id, _), _)| app.net.over_roads.contains(id));
+    ordered.sort_by_key(|(k, _)| {
+        let over = app.net.over_roads.contains(&k.0);
+        let d_bucket = (min_dist.get(k).copied().unwrap_or(10_000.0) * 4.0) as u32;
+        (over, d_bucket)
+    });
     for (k, list) in ordered {
         groups.push((k, (flat.len() / 16) as u32, (list.len() / 16) as u32));
         flat.extend_from_slice(&list);
@@ -1571,14 +1735,21 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     // Keeps first-come order, which is nearest first, so close models load first.
     let mut requested = std::collections::HashSet::new();
     requests.retain(|r| requested.insert(*r));
-    let mut shadow_flat = Vec::with_capacity(shadow.values().map(|v| v.len()).sum());
-    let mut shadow_groups = Vec::with_capacity(shadow.len());
-    for (k, list) in shadow {
-        shadow_groups.push((k, (shadow_flat.len() / 16) as u32, (list.len() / 16) as u32));
-        shadow_flat.extend_from_slice(&list);
+    let mut shadow_flat: [Arc<Vec<f32>>; 3] = Default::default();
+    let mut shadow_groups: [Arc<Vec<((u32, u8), u32, u32)>>; 3] = Default::default();
+    for (ci, map) in shadow_cascades.into_iter().enumerate() {
+        let mut sflat = Vec::with_capacity(map.values().map(|v| v.len()).sum());
+        let mut sgroups = Vec::with_capacity(map.len());
+        for (k, list) in map {
+            sgroups.push((k, (sflat.len() / 16) as u32, (list.len() / 16) as u32));
+            sflat.extend_from_slice(&list);
+        }
+        shadow_flat[ci] = Arc::new(sflat);
+        shadow_groups[ci] = Arc::new(sgroups);
     }
-    cache.occluded = occluded;
-    cache.occluders = occluders;
+    cache.occluded = cstats.occluded_terrain + cstats.occluded_objects;
+    cache.occluders = cstats.occluders;
+    cache.culling = cstats;
     if let Some(h) = horizon_kept {
         cache.horizon = Some(h);
     }
@@ -1587,11 +1758,19 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         groups: Arc::new(groups),
         boxes: Arc::new(boxes),
         impostors: Arc::new(impostors),
-        shadow_instances: Arc::new(shadow_flat),
-        shadow_groups: Arc::new(shadow_groups),
+        shadow_cascades: shadow_flat,
+        shadow_cascade_groups: shadow_groups,
         ..Default::default()
     };
     cache.draw = draw.clone();
+    let pack_ms = t_pack.elapsed().as_secs_f32() * 1000.0;
+    cache.timings = PrepareTimings {
+        total_ms: t_start.elapsed().as_secs_f32() * 1000.0,
+        frustum_ms,
+        occlusion_ms,
+        clutter_ms,
+        pack_ms,
+    };
     let to_load: Vec<(u32, u8, String)> = requests.into_iter().map(|(m, l)| (m, l, world.objects.models[m as usize].path.clone())).collect();
     for (m, l, path) in to_load {
         app.loader.request((m, l), &path);
@@ -5510,14 +5689,17 @@ fn shadow_depth(range: f32) -> f32 {
     (range * 2.4).max(700.0)
 }
 
-/// Builds 3 texel-snapped orthographic Cascaded Shadow Map views (`near`, `mid`, `far`).
-fn sun_cascades(v: &View, sun: V3, range: f32, tex_size: u32) -> render::ShadowCascades {
+pub(crate) fn cascade_radii_splits(range: f32) -> ([f32; 3], [f32; 3]) {
     let range = range.max(60.0);
     let r0 = (range * 0.14).clamp(24.0, 48.0).min(range * 0.35);
     let r1 = (range * 0.44).clamp(r0 * 2.2, 180.0).min(range * 0.72);
     let r2 = range.max(r1 * 1.5);
-    let radii = [r0, r1, r2];
-    let splits = [r0 * 1.35, r1 * 1.35, r2 * 1.45];
+    ([r0, r1, r2], [r0 * 1.35, r1 * 1.35, r2 * 1.45])
+}
+
+/// Builds 3 texel-snapped orthographic Cascaded Shadow Map views (`near`, `mid`, `far`).
+fn sun_cascades(v: &View, sun: V3, range: f32, tex_size: u32) -> render::ShadowCascades {
+    let (radii, splits) = cascade_radii_splits(range);
     let side = (tex_size / 2).clamp(1024, 2048) as f32;
 
     let l = norm(sun);
@@ -9225,6 +9407,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // Goes to the step of that number in the history, 0 for before the first.
         "historygo" => app.go_to_step(nums.first().map_or(0, |v| *v as usize)),
         "historytab" => crate::layout::show_history(app),
+        "perftab" => crate::layout::show_performance(app),
         "history" => if let Some(d) = &app.doc {
             let (done, all) = d.history.steps();
             eprintln!("HISTORY done={done} of={all} {:?}", (0..all).filter_map(|i| d.history.step(i)).map(|s| s.0).collect::<Vec<_>>());
@@ -10091,7 +10274,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "viewstats" => {
             let d = &app.view3.draw;
             eprintln!("MEM {arg} {}", app.renderer.lock().unwrap().memory_report());
-            eprintln!("VIEWSTATS {arg} occlusion={} frame_ms={:.1} models={} impostors={} shadow={} occluded={} occluders={} gpu_mb={}", app.settings.occlusion, app.frame_ms, d.instances.len() / 16, d.impostors.len() / 8, d.shadow_instances.len() / 16, app.view3.occluded, app.view3.occluders, app.renderer.lock().unwrap().gpu_bytes() >> 20);
+            let shadow_cnt: usize = d.shadow_cascades.iter().map(|c| c.len() / 16).sum();
+            eprintln!("VIEWSTATS {arg} occlusion={} frame_ms={:.1} models={} impostors={} shadow={} occluded={} occluders={} gpu_mb={}", app.settings.occlusion, app.frame_ms, d.instances.len() / 16, d.impostors.len() / 8, shadow_cnt, app.view3.occluded, app.view3.occluders, app.renderer.lock().unwrap().gpu_bytes() >> 20);
         }
         // The camera `arg2` metres from the first object whose model path holds `arg1`.
         "gotomodel" => {

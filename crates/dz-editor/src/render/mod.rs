@@ -27,7 +27,7 @@ use types::{
 };
 
 pub use types::{
-    BrushView, Frame, IMPOSTOR_LAYERS, IMPOSTOR_SIZE, LightGpu, MapConfigGpu, MeshData,
+    BrushView, Frame, IMPOSTOR_LAYERS, IMPOSTOR_SIZE, LightGpu, MapConfigGpu, MemoryStats, MeshData,
     ModelMap, ModelPreviewFrame, ObjectDraw, PATCH, PreviewCylinder, RenderSnapshot,
     ShadowCascades, Shading, SkyFrame, SkyPicture, Stats, TerrainLod,
 };
@@ -289,7 +289,8 @@ struct ViewGpu {
     preview_instances: Option<wgpu::Buffer>,
     box_instances: Option<wgpu::Buffer>,
     impostor_instances: Option<wgpu::Buffer>,
-    shadow_instances: Option<wgpu::Buffer>,
+    shadow_instances: [Option<wgpu::Buffer>; 3],
+    shadow_uploaded: [Option<usize>; 3],
     terrain_u: wgpu::Buffer,
     terrain_shadow_u: [wgpu::Buffer; 3],
     outside_u: wgpu::Buffer,
@@ -304,6 +305,8 @@ struct ViewGpu {
     post_u: wgpu::Buffer,
     draw_u_buf: Option<wgpu::Buffer>,
     draw_u_bg: Option<wgpu::BindGroup>,
+    draw_u_key: Option<usize>,
+    draw_u_slots: Vec<[u32; 4]>,
     terrain_frame_bg: Option<wgpu::BindGroup>,
     terrain_shadow_bgs: [wgpu::BindGroup; 3],
     outside_frame_bg: Option<wgpu::BindGroup>,
@@ -441,7 +444,8 @@ impl ViewGpu {
             preview_instances: None,
             box_instances: None,
             impostor_instances: None,
-            shadow_instances: None,
+            shadow_instances: [None, None, None],
+            shadow_uploaded: [None, None, None],
             terrain_u,
             terrain_shadow_u,
             outside_u,
@@ -456,6 +460,8 @@ impl ViewGpu {
             post_u,
             draw_u_buf: None,
             draw_u_bg: None,
+            draw_u_key: None,
+            draw_u_slots: Vec::new(),
             terrain_frame_bg: None,
             terrain_shadow_bgs,
             outside_frame_bg: None,
@@ -704,6 +710,7 @@ struct GpuState {
     gpu_bytes: usize,
     gpu_auto: usize,
     last_trim: f32,
+    evictions_total: u64,
 
     // Per-viewport buffers and render targets.
     views: HashMap<u8, ViewGpu>,
@@ -1104,6 +1111,31 @@ impl Renderer {
 
     pub fn gpu_bytes(&self) -> usize {
         self.gpu.as_ref().map_or(0, |g| g.gpu_bytes)
+    }
+
+    pub fn memory_stats(&self) -> MemoryStats {
+        let Some(g) = &self.gpu else {
+            return MemoryStats {
+                budget_bytes: if self.model_memory > 0 { self.model_memory } else { model_budget(self.card_memory) },
+                card_memory_bytes: self.card_memory,
+                upload_queue: self.uploads.len(),
+                ..Default::default()
+            };
+        };
+        let textures_bytes: usize = g.shared_use.values().map(|u| u.1).sum();
+        let geometry_bytes: usize = g.models.values().map(|m| m.bytes).sum();
+        let budget_bytes = if self.model_memory > 0 { self.model_memory } else { g.gpu_auto };
+        MemoryStats {
+            textures_bytes,
+            geometry_bytes,
+            total_model_bytes: g.gpu_bytes,
+            budget_bytes,
+            card_memory_bytes: self.card_memory,
+            texture_count: g.shared_use.len(),
+            model_count: g.models.len(),
+            upload_queue: self.uploads.len(),
+            evictions_total: g.evictions_total,
+        }
     }
 
     pub fn memory_report(&self) -> String {
@@ -1952,7 +1984,7 @@ impl Renderer {
     }
 
     fn trim(&mut self) {
-        const KEEP_SECONDS: f32 = 8.0;
+        const KEEP_SECONDS: f32 = 20.0;
         const MODELS_AT_ONCE: usize = 48;
         let now = self.now();
         let Some(gpu) = &mut self.gpu else { return };
@@ -1989,6 +2021,7 @@ impl Renderer {
             if !gpu.models.keys().any(|&(mid, _)| mid == key.0) {
                 self.occluders.remove(&key.0);
             }
+            gpu.evictions_total += 1;
             self.evicted.push(key);
         }
     }
@@ -2002,10 +2035,13 @@ impl Renderer {
         f: &Frame,
         vp_size: [u32; 2],
     ) -> Option<(Arc<wgpu::RenderPipeline>, wgpu::BindGroup)> {
+        let view_started = std::time::Instant::now();
         self.process_uploads(device, queue, encoder, target_format);
         self.touch(&f.objects.groups);
         self.touch(&f.objects.preview_groups);
-        self.touch(&f.objects.shadow_groups);
+        for cg in &f.objects.shadow_cascade_groups {
+            self.touch(cg);
+        }
         self.trim();
 
         let gpu = self.gpu.as_mut()?;
@@ -2022,7 +2058,8 @@ impl Renderer {
         ]);
 
         // 1. Reallocate 3-cascade CSM shadow map if needed and refresh scene bind groups.
-        let active_csm = f.shadows.filter(|_| !f.patches.is_empty() || !f.objects.shadow_groups.is_empty());
+        let has_any_shadow_group = f.objects.shadow_cascade_groups.iter().any(|g| !g.is_empty());
+        let active_csm = f.shadows.filter(|_| !f.patches.is_empty() || has_any_shadow_group);
         gpu.shadow_valid = false;
         let shadow_realloc = if active_csm.is_some() {
             let shadow_size = if self.shadow_size >= 512 {
@@ -2107,20 +2144,38 @@ impl Renderer {
             csm_splits = [csm.splits[0], csm.splits[1], csm.splits[2], 0.0];
             csm_biases = [csm.biases[0], csm.biases[1], csm.biases[2], 0.0];
 
-            let ptr = Arc::as_ptr(&f.objects.shadow_instances) as usize;
-            if shadow_realloc || has_walk_shadows || gpu.shadow_drawn != Some(ptr) || gpu.shadow_light != Some(csm.matrices) {
+            let shadow_sig = (Arc::as_ptr(&f.objects.shadow_cascades[0]) as usize)
+                ^ (Arc::as_ptr(&f.objects.shadow_cascades[1]) as usize).rotate_left(17)
+                ^ (Arc::as_ptr(&f.objects.shadow_cascades[2]) as usize).rotate_left(33);
+            if shadow_realloc || has_walk_shadows || gpu.shadow_drawn != Some(shadow_sig) || gpu.shadow_light != Some(csm.matrices) {
                 gpu.shadow_light = Some(csm.matrices);
-                gpu.shadow_drawn = Some(ptr);
-                if !f.objects.shadow_instances.is_empty() {
-                    grow_buffer(
-                        device,
-                        queue,
-                        &mut view_gpu.shadow_instances,
-                        "shadow_instances",
-                        wgpu::BufferUsages::VERTEX,
-                        bytemuck::cast_slice(&f.objects.shadow_instances),
-                        64,
-                    );
+                gpu.shadow_drawn = Some(shadow_sig);
+                for ci in 0..3 {
+                    let casc = &f.objects.shadow_cascades[ci];
+                    if !casc.is_empty() {
+                        let ptr = Arc::as_ptr(casc) as usize;
+                        let recreated = grow_buffer(
+                            device,
+                            queue,
+                            &mut view_gpu.shadow_instances[ci],
+                            match ci { 0 => "shadow_instances_0", 1 => "shadow_instances_1", _ => "shadow_instances_2" },
+                            wgpu::BufferUsages::VERTEX,
+                            if view_gpu.shadow_uploaded[ci] != Some(ptr) {
+                                bytemuck::cast_slice(casc)
+                            } else {
+                                &[]
+                            },
+                            64,
+                        );
+                        if recreated {
+                            queue.write_buffer(
+                                view_gpu.shadow_instances[ci].as_ref().unwrap(),
+                                0,
+                                bytemuck::cast_slice(casc),
+                            );
+                        }
+                        view_gpu.shadow_uploaded[ci] = Some(ptr);
+                    }
                 }
                 for ci in 0..3 {
                     let ts_u = TerrainShadowUniforms {
@@ -2181,15 +2236,18 @@ impl Renderer {
                                 pass.set_vertex_buffer(1, patch_inst.slice(..));
                                 pass.set_index_buffer(gpu.patch_ebo.slice(..), wgpu::IndexFormat::Uint32);
                                 pass.draw_indexed(0..gpu.patch_index_count, 0, 0..f.patches.len() as u32);
+                                stats.shadow_draw_calls += 1;
+                                stats.shadow_triangles += (f.patches.len() as u64) * (gpu.patch_index_count as u64 / 3);
                             }
                         }
-                        // Shadow-casting objects into CSM cascade.
-                        if !f.objects.shadow_groups.is_empty() {
-                            if let Some(inst_buf) = &view_gpu.shadow_instances {
+                        // Shadow-casting objects into CSM cascade (per-cascade culled list).
+                        let casc_groups = &f.objects.shadow_cascade_groups[ci];
+                        if !casc_groups.is_empty() {
+                            if let Some(inst_buf) = &view_gpu.shadow_instances[ci] {
                                 pass.set_pipeline(&gpu.pipelines.shadow);
                                 pass.set_bind_group(0, &view_gpu.shadow_frame_bgs[ci], &[]);
                                 pass.set_vertex_buffer(1, inst_buf.slice(..));
-                                for &(key, first, count) in f.objects.shadow_groups.iter() {
+                                for &(key, first, count) in casc_groups.iter() {
                                     if count == 0 {
                                         continue;
                                     }
@@ -2209,6 +2267,8 @@ impl Renderer {
                                         let sbg = mat.as_ref().map_or(def_shadow_bg, |mt| &mt.shadow_bind_group);
                                         pass.set_bind_group(1, sbg, &[]);
                                         pass.draw_indexed(*start..(*start + *n), 0, first..(first + count));
+                                        stats.shadow_draw_calls += 1;
+                                        stats.shadow_triangles += (*n as u64 / 3) * count as u64;
                                     }
                                 }
                             }
@@ -2239,6 +2299,8 @@ impl Renderer {
                                         let sbg = mat.as_ref().map_or(def_shadow_bg, |mt| &mt.shadow_bind_group);
                                         pass.set_bind_group(1, sbg, &[]);
                                         pass.draw_indexed(*start..(*start + *n), 0, first..(first + count));
+                                        stats.shadow_draw_calls += 1;
+                                        stats.shadow_triangles += (*n as u64 / 3) * count as u64;
                                     }
                                 }
                             }
@@ -2505,23 +2567,7 @@ impl Renderer {
             queue.write_buffer(&view_gpu.water_u, 0, bytemuck::bytes_of(&water_u));
         }
 
-        // Collect all MeshDrawUniforms before opening RenderPass.
-        let mut draw_uniforms: Vec<MeshDrawUniforms> = vec![
-            MeshDrawUniforms {
-                pond_body: [0.0; 4],
-                pond_fx_alpha_clip: [0.0, 0.0, 1.0, 1e9],
-                flags: [0.0, 0.0, 0.0, 0.0],
-                _pad: [0.0; 52],
-            },
-            MeshDrawUniforms {
-                pond_body: [0.0; 4],
-                pond_fx_alpha_clip: [0.0, 0.0, 0.55, 1e9],
-                flags: [0.0, 0.0, 0.0, 0.0],
-                _pad: [0.0; 52],
-            },
-        ];
-
-        // Resolve mesh groups and build dynamic draw uniform indices.
+        // Resolve mesh groups and build (or reuse cached) dynamic draw uniform indices.
         enum InstKind { Main, Preview }
         struct ResolvedDraw<'a> {
             m: &'a Model,
@@ -2530,68 +2576,115 @@ impl Renderer {
             count: u32,
             draw_u_idx_by_pass: [u32; 4], // 0: opaque, 1: decal, 2: blend, 3: water
         }
+        let main_groups_ptr = Arc::as_ptr(&f.objects.groups) as usize;
+        let can_reuse_draw_u = f.objects.preview_groups.is_empty()
+            && view_gpu.draw_u_buf.is_some()
+            && view_gpu.draw_u_bg.is_some()
+            && view_gpu.draw_u_key == Some(main_groups_ptr)
+            && view_gpu.draw_u_slots.len() == f.objects.groups.len();
         let mut resolved: Vec<ResolvedDraw> = Vec::with_capacity(f.objects.groups.len() + f.objects.preview_groups.len());
-        let mut push_group = |key: (u32, u8), first: u32, count: u32, kind: InstKind| {
-            if count == 0 {
-                return;
-            }
-            let Some(m) = gpu.models.get(&key) else { return };
-            stats.triangles += m.triangles as u64 * count as u64;
-            stats.mesh_instances += count;
-
-            let conform = if m.decal && m.conform { 2.0 } else if m.conform { 1.0 } else { 0.0 };
-            let lk = m.water_look;
-            let mut add_u = |pond: bool, decal: bool| -> u32 {
-                let idx = draw_uniforms.len() as u32;
-                draw_uniforms.push(MeshDrawUniforms {
-                    pond_body: if pond { [lk.body[0], lk.body[1], lk.body[2], lk.clear] } else { [0.0; 4] },
-                    pond_fx_alpha_clip: [if pond { lk.wave } else { 0.0 }, if pond { lk.tex_blend } else { 0.0 }, 1.0, 1e9],
-                    flags: [m.decal_lift, conform, decal as i32 as f32, 0.0],
-                    _pad: [0.0; 52],
+        if can_reuse_draw_u {
+            for (i, &(key, first, count)) in f.objects.groups.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                let Some(m) = gpu.models.get(&key) else { continue };
+                stats.triangles += m.triangles as u64 * count as u64;
+                stats.mesh_instances += count;
+                resolved.push(ResolvedDraw {
+                    m,
+                    kind: InstKind::Main,
+                    first,
+                    count,
+                    draw_u_idx_by_pass: view_gpu.draw_u_slots[i],
                 });
-                idx
-            };
-            let u_op = if m.passes & PASS_OPAQUE != 0 { add_u(false, false) } else { 0 };
-            let u_dec = if m.passes & PASS_DECAL != 0 { add_u(false, true) } else { 0 };
-            let u_bl = if m.passes & PASS_BLEND != 0 { add_u(false, true) } else { 0 };
-            let u_wa = if m.passes & PASS_WATER != 0 { add_u(true, false) } else { 0 };
-            resolved.push(ResolvedDraw {
-                m,
-                kind,
-                first,
-                count,
-                draw_u_idx_by_pass: [u_op, u_dec, u_bl, u_wa],
-            });
-        };
-        for &(key, first, count) in f.objects.groups.iter() {
-            push_group(key, first, count, InstKind::Main);
-        }
-        for &(key, first, count) in f.objects.preview_groups.iter() {
-            push_group(key, first, count, InstKind::Preview);
-        }
+            }
+        } else {
+            let mut draw_uniforms: Vec<MeshDrawUniforms> = vec![
+                MeshDrawUniforms {
+                    pond_body: [0.0; 4],
+                    pond_fx_alpha_clip: [0.0, 0.0, 1.0, 1e9],
+                    flags: [0.0, 0.0, 0.0, 0.0],
+                    _pad: [0.0; 52],
+                },
+                MeshDrawUniforms {
+                    pond_body: [0.0; 4],
+                    pond_fx_alpha_clip: [0.0, 0.0, 0.55, 1e9],
+                    flags: [0.0, 0.0, 0.0, 0.0],
+                    _pad: [0.0; 52],
+                },
+            ];
+            let mut new_slots: Vec<[u32; 4]> = Vec::with_capacity(f.objects.groups.len());
+            let mut push_group = |key: (u32, u8), first: u32, count: u32, kind: InstKind, record_slot: bool| {
+                if count == 0 {
+                    if record_slot { new_slots.push([0; 4]); }
+                    return;
+                }
+                let Some(m) = gpu.models.get(&key) else {
+                    if record_slot { new_slots.push([0; 4]); }
+                    return;
+                };
+                stats.triangles += m.triangles as u64 * count as u64;
+                stats.mesh_instances += count;
 
-        if grow_buffer(
-            device,
-            queue,
-            &mut view_gpu.draw_u_buf,
-            "draw_uniforms",
-            wgpu::BufferUsages::UNIFORM,
-            bytemuck::cast_slice(&draw_uniforms),
-            256 * 2,
-        ) || view_gpu.draw_u_bg.is_none()
-        {
-            view_gpu.draw_u_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("mesh_draw_bg"),
-                layout: &gpu.layouts.mesh_draw,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: view_gpu.draw_u_buf.as_ref().unwrap(),
-                        offset: 0,
-                        size: NonZeroU64::new(std::mem::size_of::<MeshDrawUniforms>() as u64),
-                    }),
-                }],
-            }));
+                let conform = if m.decal && m.conform { 2.0 } else if m.conform { 1.0 } else { 0.0 };
+                let lk = m.water_look;
+                let mut add_u = |pond: bool, decal: bool| -> u32 {
+                    let idx = draw_uniforms.len() as u32;
+                    draw_uniforms.push(MeshDrawUniforms {
+                        pond_body: if pond { [lk.body[0], lk.body[1], lk.body[2], lk.clear] } else { [0.0; 4] },
+                        pond_fx_alpha_clip: [if pond { lk.wave } else { 0.0 }, if pond { lk.tex_blend } else { 0.0 }, 1.0, 1e9],
+                        flags: [m.decal_lift, conform, decal as i32 as f32, 0.0],
+                        _pad: [0.0; 52],
+                    });
+                    idx
+                };
+                let u_op = if m.passes & PASS_OPAQUE != 0 { add_u(false, false) } else { 0 };
+                let u_dec = if m.passes & PASS_DECAL != 0 { add_u(false, true) } else { 0 };
+                let u_bl = if m.passes & PASS_BLEND != 0 { add_u(false, true) } else { 0 };
+                let u_wa = if m.passes & PASS_WATER != 0 { add_u(true, false) } else { 0 };
+                let slots = [u_op, u_dec, u_bl, u_wa];
+                if record_slot {
+                    new_slots.push(slots);
+                }
+                resolved.push(ResolvedDraw { m, kind, first, count, draw_u_idx_by_pass: slots });
+            };
+            for &(key, first, count) in f.objects.groups.iter() {
+                push_group(key, first, count, InstKind::Main, true);
+            }
+            for &(key, first, count) in f.objects.preview_groups.iter() {
+                push_group(key, first, count, InstKind::Preview, false);
+            }
+
+            if grow_buffer(
+                device,
+                queue,
+                &mut view_gpu.draw_u_buf,
+                "draw_uniforms",
+                wgpu::BufferUsages::UNIFORM,
+                bytemuck::cast_slice(&draw_uniforms),
+                256 * 2,
+            ) || view_gpu.draw_u_bg.is_none()
+            {
+                view_gpu.draw_u_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("mesh_draw_bg"),
+                    layout: &gpu.layouts.mesh_draw,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: view_gpu.draw_u_buf.as_ref().unwrap(),
+                            offset: 0,
+                            size: NonZeroU64::new(std::mem::size_of::<MeshDrawUniforms>() as u64),
+                        }),
+                    }],
+                }));
+            }
+            if f.objects.preview_groups.is_empty() {
+                view_gpu.draw_u_key = Some(main_groups_ptr);
+                view_gpu.draw_u_slots = new_slots;
+            } else {
+                view_gpu.draw_u_key = None;
+            }
         }
 
         // Ensure view frame bind groups exist.
@@ -2689,6 +2782,7 @@ impl Renderer {
                     stats.patches = f.patches.len() as u32;
                     stats.triangles += (f.patches.len() as u64) * (gpu.patch_index_count as u64 / 3);
                     stats.draw_calls += 1;
+                    stats.terrain_draw_calls += 1;
                 }
             }
 
@@ -2706,6 +2800,7 @@ impl Renderer {
                 pass.draw_indexed(0..gpu.outside_index_count, 0, 0..1);
                 stats.triangles += gpu.outside_index_count as u64 / 3;
                 stats.draw_calls += 1;
+                stats.terrain_draw_calls += 1;
             }
         }
 
@@ -2775,6 +2870,7 @@ impl Renderer {
                         pass.set_bind_group(3, mat_bg, &[]);
                         pass.draw_indexed(p_start..(p_start + p_count), 0, item.first..(item.first + item.count));
                         stats.draw_calls += 1;
+                        stats.road_draw_calls += 1;
                     }
                 }
             }
@@ -2799,7 +2895,7 @@ impl Renderer {
                 occlusion_query_set: None,
             });
 
-            // Objects across ordered passes.
+            // Objects across ordered passes with state caching to minimize redundant bindings.
             if !resolved.is_empty() {
                 let layers = [
                     (PASS_OPAQUE, None, 0usize),
@@ -2813,6 +2909,13 @@ impl Renderer {
                 let mesh_tex_bg = gpu.mesh_tex_bg.as_ref().unwrap();
                 let draw_u_bg = view_gpu.draw_u_bg.as_ref().unwrap();
 
+                // Bind shared frame & scene texture groups once for the entire 3D object pass.
+                pass.set_bind_group(0, mesh_frame_bg, &[]);
+                pass.set_bind_group(1, mesh_tex_bg, &[]);
+
+                let mut cur_pipe: u8 = u8::MAX;
+                let mut cur_inst_kind: u8 = u8::MAX;
+
                 for (layer_pass, roads, pass_slot) in layers {
                     for item in &resolved {
                         // Skip models already rendered in the C1 terrain-projection pass.
@@ -2825,42 +2928,54 @@ impl Renderer {
                         if roads.is_some_and(|r| item.m.road != r) {
                             continue;
                         }
-                        let inst_buf = match item.kind {
-                            InstKind::Main => view_gpu.mesh_instances.as_ref().unwrap(),
-                            InstKind::Preview => view_gpu.preview_instances.as_ref().unwrap(),
+                        let kind_id = match item.kind {
+                            InstKind::Main => 0u8,
+                            InstKind::Preview => 1u8,
                         };
                         let u_idx = item.draw_u_idx_by_pass[pass_slot];
+                        let mut model_bound = false;
                         for ((start, n, _has_tex, def_bg, _def_sh_bg, mat), bpass) in
                             item.m.batches.iter().zip(&item.m.batch_pass)
                         {
                             if *bpass != layer_pass || *n == 0 {
                                 continue;
                             }
-                            let pipe = match layer_pass {
-                                PASS_OPAQUE => &gpu.pipelines.mesh_opaque,
-                                PASS_DECAL => &gpu.pipelines.mesh_decal,
+                            let (pipe_id, pipe) = match layer_pass {
+                                PASS_OPAQUE => (0u8, &gpu.pipelines.mesh_opaque),
+                                PASS_DECAL => (1u8, &gpu.pipelines.mesh_decal),
                                 PASS_BLEND => {
                                     if mat.as_ref().is_some_and(|mt| mt.blend == forest_core::model3d::Blend::Add) {
-                                        &gpu.pipelines.mesh_blend_add
+                                        (2u8, &gpu.pipelines.mesh_blend_add)
                                     } else {
-                                        &gpu.pipelines.mesh_blend_alpha
+                                        (3u8, &gpu.pipelines.mesh_blend_alpha)
                                     }
                                 }
-                                _ => &gpu.pipelines.mesh_water,
+                                _ => (4u8, &gpu.pipelines.mesh_water),
                             };
+                            if cur_pipe != pipe_id {
+                                pass.set_pipeline(pipe);
+                                cur_pipe = pipe_id;
+                            }
+                            if !model_bound {
+                                pass.set_bind_group(2, draw_u_bg, &[u_idx * 256]);
+                                pass.set_vertex_buffer(0, item.m.vbo.slice(..));
+                                pass.set_index_buffer(item.m.ebo.slice(..), wgpu::IndexFormat::Uint32);
+                                if cur_inst_kind != kind_id {
+                                    let inst_buf = match item.kind {
+                                        InstKind::Main => view_gpu.mesh_instances.as_ref().unwrap(),
+                                        InstKind::Preview => view_gpu.preview_instances.as_ref().unwrap(),
+                                    };
+                                    pass.set_vertex_buffer(1, inst_buf.slice(..));
+                                    cur_inst_kind = kind_id;
+                                }
+                                model_bound = true;
+                            }
                             let mat_bg = if layer_pass == PASS_WATER {
                                 def_bg
                             } else {
                                 mat.as_ref().map_or(def_bg, |mt| &mt.bind_group)
                             };
-                            pass.set_pipeline(pipe);
-                            pass.set_bind_group(0, mesh_frame_bg, &[]);
-                            pass.set_bind_group(1, mesh_tex_bg, &[]);
-                            pass.set_bind_group(2, draw_u_bg, &[u_idx * 256]);
                             pass.set_bind_group(3, mat_bg, &[]);
-                            pass.set_vertex_buffer(0, item.m.vbo.slice(..));
-                            pass.set_vertex_buffer(1, inst_buf.slice(..));
-                            pass.set_index_buffer(item.m.ebo.slice(..), wgpu::IndexFormat::Uint32);
                             pass.draw_indexed(*start..(*start + *n), 0, item.first..(item.first + item.count));
                             stats.draw_calls += 1;
                         }
@@ -3287,6 +3402,7 @@ impl Renderer {
             self.picture = Some(ViewPicture { buffer, size, stride, bgra, to: to.clone() });
         }
 
+        stats.gpu_submit_ms = view_started.elapsed().as_secs_f32() * 1000.0;
         self.stats = stats;
         if let Some(slot) = self.view_stats.get_mut(f.viewport_key as usize) {
             *slot = stats;
@@ -3668,19 +3784,22 @@ pub fn card_memory(adapter: &wgpu::Adapter) -> u64 {
     }
 }
 
-/// Bytes of models and textures kept on the card by default: all of its memory but 4 GB, which are
-/// for the views, the shadows, the ground and other programs; from 1.5 to 12 GB. A town with full
-/// textures takes about 7 GB; with less than it needs, what is behind the camera is let go and
-/// has to load again at every turn.
+/// Bytes of models and textures kept on the card by default: reserves 18% of VRAM (clamped
+/// to 1.5–2.5 GB) for render targets, CSM, terrain and other programs, up to 24 GB for models.
+/// On a 12 GB card this yields ~9.8 GB instead of 8 GB.
 fn model_budget(card_memory: u64) -> usize {
     const GB: u64 = 1 << 30;
-    card_memory.saturating_sub(4 * GB).clamp(GB * 3 / 2, GB * 12) as usize
+    if card_memory == 0 {
+        return (GB * 3 / 2) as usize;
+    }
+    let reserve = (card_memory * 18 / 100).clamp(GB * 3 / 2, GB * 5 / 2);
+    card_memory.saturating_sub(reserve).clamp(GB * 3 / 2, GB * 24) as usize
 }
 
-/// What a texture or a buffer really takes on the card: wgpu hands out memory in powers of two,
-/// other than for the largest ones, which adds about 40% to the textures of a town.
+/// Aligns tracked GPU resource sizes to 64 KiB instead of rounding up to a power of two,
+/// matching sub-allocated block allocators used by wgpu on Vulkan.
 fn bytes_taken(bytes: usize) -> usize {
-    if bytes < 32 << 20 { bytes.next_power_of_two() } else { bytes }
+    (bytes + 65_535) & !65_535
 }
 
 fn upload_r8_linear(
@@ -5503,6 +5622,7 @@ impl GpuState {
             gpu_bytes: 0,
             gpu_auto: 0,
             last_trim: 0.0,
+            evictions_total: 0,
             views: HashMap::new(),
         }
     }
@@ -5754,4 +5874,32 @@ pub fn callback(r: Arc<Mutex<Renderer>>, frame: Frame) -> egui::PaintCallback {
             prepared: Mutex::new(None),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_budget_scales_with_vram() {
+        const GB: u64 = 1 << 30;
+        assert_eq!(model_budget(0), (GB * 3 / 2) as usize);
+        assert_eq!(model_budget(4 * GB), (GB * 5 / 2) as usize);
+        assert_eq!(model_budget(8 * GB), (GB * 13 / 2) as usize);
+        // 12 GB reserves 18% (~2.16 GB) -> ~9.84 GB usable instead of 8 GB.
+        let b12 = model_budget(12 * GB);
+        assert!(b12 > (9 * GB) as usize && b12 < (10 * GB) as usize, "got {b12}");
+        // 16 GB reserves 2.5 GB -> 13.5 GB usable.
+        assert_eq!(model_budget(16 * GB), (16 * GB - GB * 5 / 2) as usize);
+        // 24 GB reserves 2.5 GB -> 21.5 GB usable.
+        assert_eq!(model_budget(24 * GB), (24 * GB - GB * 5 / 2) as usize);
+    }
+
+    #[test]
+    fn bytes_taken_aligns_to_64k() {
+        assert_eq!(bytes_taken(0), 0);
+        assert_eq!(bytes_taken(1), 65_536);
+        assert_eq!(bytes_taken(65_536), 65_536);
+        assert_eq!(bytes_taken(5 * 1024 * 1024 + 123), 5 * 1024 * 1024 + 65_536);
+    }
 }

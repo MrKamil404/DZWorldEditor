@@ -38,9 +38,13 @@ impl Horizon {
         Self { eye, range, step, steps, slope: vec![f32::NEG_INFINITY; SECTORS * steps], done: vec![false; SECTORS] }
     }
 
-    /// True when this horizon was worked out from `eye` over `range` of `height`.
+    /// True when this horizon was worked out from near `eye` over `range` of `height`.
+    /// Small camera movements (< 1.5 m horizontal, < 0.5 m vertical) reuse the cached horizon
+    /// without recalculating all 1024 sectors.
     pub fn fits(&self, height: &Heightmap, eye: [f32; 3], range: f32) -> bool {
-        self.eye == eye && self.range == range && self.step == height.cell.clamp(2.0, 12.0)
+        let dh = (self.eye[0] - eye[0]).hypot(self.eye[2] - eye[2]);
+        let dv = (self.eye[1] - eye[1]).abs();
+        dh < 1.5 && dv < 0.5 && (self.range - range).abs() < 1.0 && self.step == height.cell.clamp(2.0, 12.0)
     }
 
     /// Reuses this horizon's backing buffer for a new camera position or range without reallocating
@@ -56,6 +60,13 @@ impl Horizon {
             self.slope.resize(SECTORS * steps, f32::NEG_INFINITY);
         }
         self.done.fill(false);
+    }
+
+    /// Extra margin in metres when reusing a horizon computed slightly away from the current eye.
+    pub fn move_margin(&self, eye: [f32; 3]) -> f32 {
+        let dh = (self.eye[0] - eye[0]).hypot(self.eye[2] - eye[2]);
+        let dv = (self.eye[1] - eye[1]).abs();
+        if dh == 0.0 && dv == 0.0 { 0.0 } else { 2.0 }
     }
 
     fn fill(&mut self, height: &Heightmap, s: usize) {
@@ -81,7 +92,13 @@ impl Horizon {
 
     /// True when the terrain hides an object standing at (x, z), `top` high at its highest,
     /// `radius` wide round its middle.
+    #[cfg(test)]
     pub fn hides(&mut self, height: &Heightmap, x: f32, z: f32, top: f32, radius: f32) -> bool {
+        self.hides_with_margin(height, x, z, top, radius, 0.0)
+    }
+
+    /// Same as [`Self::hides`], adding `extra_margin` metres to `top` for conservative reuse.
+    pub fn hides_with_margin(&mut self, height: &Heightmap, x: f32, z: f32, top: f32, radius: f32, extra_margin: f32) -> bool {
         let (dx, dz) = (x - self.eye[0], z - self.eye[2]);
         let d = (dx * dx + dz * dz).sqrt();
         // The near side of the object: terrain only hides what lies beyond it.
@@ -91,7 +108,7 @@ impl Horizon {
             return false;
         }
         let k = (k as usize).min(self.steps - 1);
-        let top = top + TOP_MARGIN + d * DISTANT_MARGIN;
+        let top = top + TOP_MARGIN + extra_margin + d * DISTANT_MARGIN;
         let rise = (top - self.eye[1]) / near.max(0.1);
         // Every direction the object spans has to be blocked: the lowest horizon over them.
         let centre = dz.atan2(dx);
@@ -106,6 +123,9 @@ impl Horizon {
     }
 }
 
+/// Coarse tile side length in pixels for the 2-level Hi-Z acceleration grid.
+const TILE: usize = 8;
+
 /// A small depth buffer of the view, drawn on the CPU from the opaque triangles of nearby
 /// objects, against which later objects are tested.
 pub struct DepthBuffer {
@@ -114,6 +134,10 @@ pub struct DepthBuffer {
     /// One over the distance from the eye along the view (clip w) of the nearest surface;
     /// 0 where nothing has been drawn.
     depth: Vec<f32>,
+    /// Coarse 8×8 tile grid storing the minimum `1/w` (farthest depth) in each tile.
+    tiles_w: usize,
+    tiles: Vec<f32>,
+    tiles_dirty: Vec<bool>,
     vp: [f32; 16],
     pub drawn: usize,
 }
@@ -136,7 +160,18 @@ impl DepthBuffer {
     pub fn new(view: &View, width: usize) -> Self {
         let aspect = (1.0 / view.aspect.max(0.01)).clamp(0.2, 5.0);
         let h = ((width as f32 * aspect).round() as usize).max(8);
-        Self { w: width, h, depth: vec![0.0; width * h], vp: view.vp, drawn: 0 }
+        let tiles_w = width.div_ceil(TILE);
+        let tiles_h = h.div_ceil(TILE);
+        Self {
+            w: width,
+            h,
+            depth: vec![0.0; width * h],
+            tiles_w,
+            tiles: vec![0.0; tiles_w * tiles_h],
+            tiles_dirty: vec![false; tiles_w * tiles_h],
+            vp: view.vp,
+            drawn: 0,
+        }
     }
 
     /// Draws triangles given in model space, placed by `axes` and `at` as instances are.
@@ -206,6 +241,7 @@ impl DepthBuffer {
         let (ia, ib, ic) = (1.0 / a[2], 1.0 / b[2], 1.0 / c[2]);
         let (ix, iy, ik) = (w0x * (ia - ic) + w1x * (ib - ic), w0y * (ia - ic) + w1y * (ib - ic), w0k * (ia - ic) + w1k * (ib - ic) + ic);
         let px0 = x0 as f32 + 0.5;
+        let mut wrote = false;
         for y in y0..=y1 as usize {
             let py = y as f32 + 0.5;
             let mut w0 = w0x * px0 + w0y * py + w0k;
@@ -215,18 +251,50 @@ impl DepthBuffer {
             for cell in &mut row[x0..=x1 as usize] {
                 if w0 >= 0.0 && w1 >= 0.0 && w0 + w1 <= 1.0 && iw > *cell {
                     *cell = iw;
+                    wrote = true;
                 }
                 w0 += w0x;
                 w1 += w1x;
                 iw += ix;
             }
         }
+        if wrote {
+            let (tx0, tx1) = (x0 / TILE, (x1 as usize) / TILE);
+            let (ty0, ty1) = (y0 / TILE, (y1 as usize) / TILE);
+            for ty in ty0..=ty1 {
+                let row = &mut self.tiles_dirty[ty * self.tiles_w..(ty + 1) * self.tiles_w];
+                for d in &mut row[tx0..=tx1] {
+                    *d = true;
+                }
+            }
+        }
+    }
+
+    fn tile_min(&mut self, tx: usize, ty: usize) -> f32 {
+        let idx = ty * self.tiles_w + tx;
+        if self.tiles_dirty[idx] {
+            let x0 = tx * TILE;
+            let x1 = (x0 + TILE).min(self.w);
+            let y0 = ty * TILE;
+            let y1 = (y0 + TILE).min(self.h);
+            let mut m = f32::MAX;
+            for y in y0..y1 {
+                for &d in &self.depth[y * self.w + x0..y * self.w + x1] {
+                    if d < m {
+                        m = d;
+                    }
+                }
+            }
+            self.tiles[idx] = if m == f32::MAX { 0.0 } else { m };
+            self.tiles_dirty[idx] = false;
+        }
+        self.tiles[idx]
     }
 
     /// True when everything drawn so far covers the box of an object, given by its eight
     /// corners in the world, in front of all of it. The box grows by a pixel each way, so
     /// what is drawn only along the edge of an object never hides one behind it.
-    pub fn hides(&self, corners: &[[f32; 3]; 8]) -> bool {
+    pub fn hides(&mut self, corners: &[[f32; 3]; 8]) -> bool {
         if self.drawn == 0 {
             return false;
         }
@@ -242,9 +310,31 @@ impl DepthBuffer {
         if xb < 0.0 || yb < 0.0 || xa >= self.w || ya >= self.h {
             return false;
         }
-        for y in ya..=yb as usize {
-            for x in xa..=xb as usize {
-                if self.depth[y * self.w + x] <= 1.0 / near {
+        let xb = xb as usize;
+        let yb = yb as usize;
+        let inv_near = 1.0 / near;
+        // Coarse Hi-Z tile check: skip pixels inside fully occluding 8×8 tiles.
+        let (tx0, tx1) = (xa / TILE, xb / TILE);
+        let (ty0, ty1) = (ya / TILE, yb / TILE);
+        let mut all_tiles_occluded = true;
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                if self.tile_min(tx, ty) <= inv_near {
+                    all_tiles_occluded = false;
+                    break;
+                }
+            }
+            if !all_tiles_occluded {
+                break;
+            }
+        }
+        if all_tiles_occluded {
+            return true;
+        }
+        for y in ya..=yb {
+            let row = &self.depth[y * self.w..(y + 1) * self.w];
+            for &cell in &row[xa..=xb] {
+                if cell <= inv_near {
                     return false;
                 }
             }
@@ -297,7 +387,7 @@ mod tests {
         assert!(!hz.hides(&h, 20.0, 256.0, 1.0, 3.0));
         // Only the directions tested were worked out.
         assert!(hz.done.iter().filter(|d| **d).count() < SECTORS / 8);
-        assert!(hz.fits(&h, [100.0, 2.0, 256.0], 500.0) && !hz.fits(&h, [101.0, 2.0, 256.0], 500.0));
+        assert!(hz.fits(&h, [100.0, 2.0, 256.0], 500.0) && hz.fits(&h, [101.0, 2.0, 256.0], 500.0) && !hz.fits(&h, [102.0, 2.0, 256.0], 500.0));
     }
 
     fn view() -> View {

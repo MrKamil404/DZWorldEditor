@@ -274,9 +274,9 @@ pub struct ObjectDraw {
     pub boxes: Arc<Vec<f32>>,
     /// 8 floats per instance: x, y, z, size, fit x, fit y, layer, unused.
     pub impostors: Arc<Vec<f32>>,
-    /// Instances casting shadows, near the camera only.
-    pub shadow_instances: Arc<Vec<f32>>,
-    pub shadow_groups: Arc<Vec<((u32, u8), u32, u32)>>,
+    /// Instances casting shadows per CSM cascade (0 near, 1 mid, 2 far).
+    pub shadow_cascades: [Arc<Vec<f32>>; 3],
+    pub shadow_cascade_groups: [Arc<Vec<((u32, u8), u32, u32)>>; 3],
     /// Dynamic preview instances (e.g. Place mode ghost), kept separate so the main
     /// scene VBO cache stays valid across hover frames.
     pub preview_instances: Vec<f32>,
@@ -535,6 +535,24 @@ pub struct Stats {
     pub mesh_instances: u32,
     pub impostors: u32,
     pub models: u32,
+    pub shadow_draw_calls: u32,
+    pub shadow_triangles: u64,
+    pub road_draw_calls: u32,
+    pub terrain_draw_calls: u32,
+    pub gpu_submit_ms: f32,
+}
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct MemoryStats {
+    pub textures_bytes: usize,
+    pub geometry_bytes: usize,
+    pub total_model_bytes: usize,
+    pub budget_bytes: usize,
+    pub card_memory_bytes: u64,
+    pub texture_count: usize,
+    pub model_count: usize,
+    pub upload_queue: usize,
+    pub evictions_total: u64,
 }
 
 /// Read-only snapshot of renderer metadata taken under a brief mutex lock so CPU-side scene
