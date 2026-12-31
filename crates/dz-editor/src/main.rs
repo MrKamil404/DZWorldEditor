@@ -39,6 +39,7 @@ mod occlusion;
 mod palette;
 mod panels;
 mod path_notices;
+mod perf_ui;
 mod radial_menu;
 mod real_terrain_ui;
 mod render;
@@ -92,9 +93,17 @@ impl eframe::App for Host {
             std::thread::sleep(wait);
         }
         let now = std::time::Instant::now();
-        self.app.frame_ms = self.app.frame_ms * 0.9 + (now - self.last).as_secs_f32() * 100.0;
+        let dt_ms = (now - self.last).as_secs_f32() * 1000.0;
+        self.app.frame_ms = self.app.frame_ms * 0.9 + dt_ms * 0.1;
         if let Some(v) = &mut self.app.perf {
-            v.push((now - self.last).as_secs_f32() * 1000.0);
+            v.push(dt_ms);
+        }
+        {
+            let cache = if self.app.perf_state.view_index == 0 { &self.app.view3 } else { &self.app.view2 };
+            let rebuilt = cache.last_frame_rebuilt;
+            let cpu_ms = if rebuilt { cache.timings.total_ms } else { 0.0 };
+            let gpu_ms = (dt_ms - cpu_ms).max(0.0);
+            self.app.perf_state.record(perf_ui::PerfSample { frame_ms: dt_ms, cpu_ms, gpu_ms });
         }
         self.last = now;
         // Road and track pieces are looked for on the work drive of the settings.

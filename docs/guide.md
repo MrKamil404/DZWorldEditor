@@ -96,6 +96,11 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
 * **History** (a tab beside the Outliner): every change since the project was opened, oldest at the
   top. Click a step to go back to it. The later steps are undone but stay in the list, dimmed; click
   one to bring them back up to it. A new change takes the place of the undone ones.
+* **Performance** (a tab beside History): live frame-time graph (CPU and GPU stacked with 30/60 FPS
+  lines), `1% low` FPS, rebuild rate, VRAM usage against the active budget and eviction count,
+  drawn vs. hidden objects (and why they were culled or occluded), GPU draw calls and triangles,
+  loading queue, and a collapsible CPU breakdown. Includes **Pause**, **Reset**, **Copy report**,
+  and a **3D / 2D** switcher.
 * **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
   models of the work drive, the generators, presets and prefabs, with scope buttons
   (`All | P:\ | Lib. | Mine`), a DayZ map origin filter (Chernarus, Livonia, Sakhal, Nasdara, Mods)
@@ -327,9 +332,9 @@ experimental features, **Shortcuts** and **AI / MCP** (a local server for connec
 to the running editor; see [AI / MCP](mcp.md)). **Keyboard shortcuts** (Shift+F1)
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
 which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
-a second the editor draws, so the graphics card runs cooler and quieter. **Memory for models** set to
-**Auto** takes all the memory of the graphics card but 4 GB (from 1.5 to 12 GB); choose a lower limit
-if the editor takes too much memory next to other programs. **Ambient occlusion** (**Low**, **Medium**,
+a second the editor draws, so the graphics card runs cooler and quieter. **Memory for models** set to **Auto** reserves 18% of the graphics card's memory (1.5 to 2.5 GB,
+leaving up to 24 GB for models — about 9.8 GB on a 12 GB card). Manual limits go up to 16 GB if
+the editor takes too much memory next to other programs, or if you want a tighter cap. **Ambient occlusion** (**Low**, **Medium**,
 **High**) shades corners, eaves and the ground along walls, each level wider and darker. In the same
 **Shadows and effects** section you can toggle **DayZ game lighting (HDR)**, **Auto exposure**,
 **Bloom**, **Sun shafts**, and **Project roads onto terrain** (which projects road and ground decal

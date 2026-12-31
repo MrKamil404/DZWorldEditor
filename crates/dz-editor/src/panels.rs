@@ -7650,8 +7650,22 @@ fn settings_graphics(app: &mut App, ui: &mut egui::Ui) {
     });
     section(ui, &icons::with(icons::IMAGE, &t("Textures")), true, |ui| {
         seg_u32(ui, &t("Texture detail"), &mut app.settings.texture_size, &[(512, "512".into()), (1024, "1024".into()), (2048, "2048".into()), (4096, t("Full"))]);
-        seg_u32(ui, &t("Memory for models"), &mut app.settings.model_memory, &[(0, t("Auto")), (1024, "1 GB".into()), (2048, "2 GB".into()), (4096, "4 GB".into()), (8192, "8 GB".into())]);
-        about(ui, &t("Models and textures not seen for a while are let go past this, and load again when the camera comes back. Less keeps the editor's memory down; more reloads less often."));
+        let mem = app.renderer.lock().unwrap().memory_stats();
+        let card_mb = (mem.card_memory_bytes >> 20) as u32;
+        let mut mem_opts = vec![(0, t("Auto")), (1024, "1 GB".into()), (2048, "2 GB".into()), (4096, "4 GB".into()), (8192, "8 GB".into())];
+        for (mb, lbl) in [(10240, "10 GB"), (12288, "12 GB"), (16384, "16 GB")] {
+            if card_mb == 0 || mb < card_mb || app.settings.model_memory == mb {
+                mem_opts.push((mb, lbl.into()));
+            }
+        }
+        seg_u32(ui, &t("Memory for models"), &mut app.settings.model_memory, &mem_opts);
+        if mem.card_memory_bytes > 0 {
+            let auto_gb = format!("{:.1}", mem.budget_bytes as f64 / (1u64 << 30) as f64);
+            let card_gb = format!("{:.1}", mem.card_memory_bytes as f64 / (1u64 << 30) as f64);
+            about(ui, &tf("Detected {0} GB VRAM (current limit: {1} GB). Older models are released past this limit.", &[&card_gb, &auto_gb]));
+        } else {
+            about(ui, &t("Models and textures not seen for a while are let go past this, and load again when the camera comes back. Less keeps the editor's memory down; more reloads less often."));
+        }
         seg_u32(ui, &t("Texture filtering"), &mut app.settings.anisotropy, &[(1, t("Off")), (2, "2x".into()), (4, "4x".into()), (8, "8x".into()), (16, "16x".into())]);
         slider(ui, &t("Surface parallax cm"), &mut app.settings.surface_parallax, 0.0..=15.0, false);
         slider(ui, &t("Surface blend by relief"), &mut app.settings.surface_blend, 0.0..=1.0, false);
