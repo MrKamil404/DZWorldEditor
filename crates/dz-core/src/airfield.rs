@@ -398,6 +398,9 @@ pub struct AirfieldGen {
     pub foliage: f32,
     #[serde(default = "default_true")]
     pub perimeter: bool,
+    /// Extra gap between perimeter fence segments in metres (negative overlaps panels).
+    #[serde(default)]
+    pub fence_spacing: f32,
     #[serde(default = "default_true")]
     pub lights: bool,
     #[serde(default = "default_true")]
@@ -463,6 +466,7 @@ impl AirfieldGen {
             medical_evac,
             foliage: 0.65,
             perimeter,
+            fence_spacing: 0.0,
             lights,
             road: true,
             road_family: road_family.into(),
@@ -866,7 +870,7 @@ impl<'a> Builder<'a> {
         let half = [((hi[0] - lo[0]) * 0.5).max(1.5), ((hi[1] - lo[1]) * 0.5).max(1.5)];
         let mid_l = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
         let step = half[0].max(half[1]) + gap + 6.0;
-        let offsets = [
+        let mut offsets: Vec<(f32, f32)> = vec![
             (0.0, 0.0),
             (step, 0.0),
             (-step, 0.0),
@@ -875,6 +879,14 @@ impl<'a> Builder<'a> {
             (-step, step),
             (0.0, step * 1.8),
         ];
+        // Expanding outward rings so arbitrarily large custom prefabs always find a clear spot.
+        for ring in 2..=6 {
+            let r = step * ring as f32;
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::TAU / 8.0;
+                offsets.push((a.cos() * r, a.sin() * r));
+            }
+        }
         let (sy, cy) = world_yaw.to_radians().sin_cos();
         for (du, dv) in offsets {
             let p = self.frame.world(u + du, v + dv);
@@ -901,11 +913,13 @@ impl<'a> Builder<'a> {
         None
     }
 
-    fn put_fence_polyline(&mut self, line: &[Point], model: &str, resolved: &[(String, f32)], openings: Vec<FenceOpening>, rng: &mut StdRng, check_solids: bool) {
+    fn put_fence_polyline(&mut self, line: &[Point], model: &str, resolved: &[(String, f32)], spacing: f32, openings: Vec<FenceOpening>, rng: &mut StdRng, check_solids: bool) {
         let fg = FenceGen {
             model: model.to_string(),
             resolved: resolved.to_vec(),
+            spacing,
             join_corners: true,
+            close_corners: true,
             follow_slope: true,
             fill_with_shorter: true,
             openings,
@@ -913,15 +927,20 @@ impl<'a> Builder<'a> {
             ..Default::default()
         };
         let objs = gen::fence_objects(self.w, self.db, line, &fg);
+        // Test fence panels only against pre-existing solids so adjacent panels do not block each other.
+        let mut placed_fps: Vec<Footprint> = Vec::with_capacity(objs.len());
         for o in objs {
             let path = self.w.objects.models[o.model as usize].path.clone();
             let fp = self.obj_footprint(&o, &path, [1.5, 1.5]);
             if check_solids && self.solids.hit(&fp, -0.15) {
                 continue;
             }
-            self.solids.push(fp);
+            placed_fps.push(fp);
             self.out.objects.push(o);
             self.others += 1;
+        }
+        for fp in placed_fps {
+            self.solids.push(fp);
         }
     }
 
@@ -1446,7 +1465,7 @@ pub fn build(
             b.frame.world(cu1, cv0),
             b.frame.world(cu1, cv1),
         ];
-        b.put_fence_polyline(&hesco_u, HBARRIER_6M, &[], Vec::new(), &mut rng, true);
+        b.put_fence_polyline(&hesco_u, HBARRIER_6M, &[], 0.0, Vec::new(), &mut rng, true);
         b.put_decal(CAMONET_ROOF, (cu0 + cu1) * 0.5, (cv0 + cv1) * 0.5 - 4.0, b.frame.yaw(0.0));
         b.put_decal(CAMONET_BIG, cu0 + 12.0, cv1 - 6.0, b.frame.yaw(90.0));
         b.put_solid_raw(NEST_WATCHTOWER, cu1 + 4.0, cv0 - 2.0, yaw_toward_rwy, [2.8, 2.8], 1.2);
@@ -1532,7 +1551,7 @@ pub fn build(
             let gate_at = (p_gate[0] - perim[0][0]).hypot(p_gate[1] - perim[0][1]).clamp(18.0, (lobe_span - 18.0).max(18.0));
             let fence_model = if is_livonia { WALL_FNC_9_BLISS } else { WALL_CNC_4 };
             let openings = fence_openings(&ring, gate_at, 10.5, g.decay, &mut rng);
-            b.put_fence_polyline(&ring, fence_model, &g.presets.resolved_fence, openings, &mut rng, false);
+            b.put_fence_polyline(&ring, fence_model, &g.presets.resolved_fence, g.fence_spacing, openings, &mut rng, false);
 
             // Gate hardware & checkpoint
             if is_livonia {
@@ -1744,7 +1763,7 @@ pub fn build(
             let gate_at = (p_gate[0] - perim[0][0]).hypot(p_gate[1] - perim[0][1]).clamp(16.0, (lobe_span - 16.0).max(16.0));
             let fence_model = if is_livonia { WALL_FNC_9_BLISS } else { WALL_FNC_9 };
             let openings = fence_openings(&ring, gate_at, 9.5, g.decay, &mut rng);
-            b.put_fence_polyline(&ring, fence_model, &g.presets.resolved_fence, openings, &mut rng, false);
+            b.put_fence_polyline(&ring, fence_model, &g.presets.resolved_fence, g.fence_spacing, openings, &mut rng, false);
             b.put_solid_raw(CNC_BLOCK, gate_u - 7.0, gate_v - 4.0, yaw_toward_rwy, [1.2, 0.6], 0.3);
             b.put_solid_raw(CNC_BLOCK, gate_u + 7.0, gate_v - 4.0, yaw_toward_rwy, [1.2, 0.6], 0.3);
         }
@@ -1827,7 +1846,7 @@ pub fn build(
                     });
                     if !crosses_airfield {
                         let profile = if g.flatten {
-                            road.centerline.iter().map(|&[x, z]| [x, b.w.height.sample(x, z), z]).collect()
+                            road.centerline.iter().map(|&[x, z]| [x, z, b.w.height.sample(x, z)]).collect()
                         } else {
                             Vec::new()
                         };

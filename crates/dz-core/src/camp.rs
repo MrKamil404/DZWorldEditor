@@ -29,6 +29,7 @@
 //!   at local `(-4.2, -2.6)`.
 use crate::footprint::{Footprint, Point};
 use crate::gen::{self, InlandWater, RouteRequest};
+use crate::library::{FenceGen, FenceOpening, ObjectPreset, OpeningKind, Prefab};
 use crate::model_info::ModelDb;
 use crate::objects::Obj;
 use crate::town::{Area, Clearing, KeptSurfaces, Town, TownPaint, TownRoad};
@@ -247,7 +248,76 @@ impl CampSport {
     }
 }
 
-/// Settings for the Summer camp generator.
+/// Optional library `Prefab` overrides for individual summer camp element groups
+/// (plus `ObjectPreset` or `Prefab` override for the perimeter fence).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CampPresets {
+    pub cabins: Option<u64>,
+    pub canteen: Option<u64>,
+    pub clinic: Option<u64>,
+    pub sport: Option<u64>,
+    pub campfire: Option<u64>,
+    pub details: Option<u64>,
+    pub perimeter_fence: Option<u64>,
+    #[serde(skip)] pub resolved_cabins: Option<Prefab>,
+    #[serde(skip)] pub resolved_canteen: Option<Prefab>,
+    #[serde(skip)] pub resolved_clinic: Option<Prefab>,
+    #[serde(skip)] pub resolved_sport: Option<Prefab>,
+    #[serde(skip)] pub resolved_campfire: Option<Prefab>,
+    #[serde(skip)] pub resolved_details: Option<Prefab>,
+    #[serde(skip)] pub resolved_fence: Vec<(String, f32)>,
+}
+
+impl CampPresets {
+    pub fn count(&self) -> usize {
+        [
+            self.cabins,
+            self.canteen,
+            self.clinic,
+            self.sport,
+            self.campfire,
+            self.details,
+            self.perimeter_fence,
+        ]
+        .into_iter()
+        .flatten()
+        .count()
+    }
+
+    pub fn resolve_prefabs(&mut self, prefabs: &[Prefab], obj_presets: &[ObjectPreset]) {
+        let lookup = |id: Option<u64>| -> Option<Prefab> {
+            let id = id?;
+            prefabs.iter().find(|p| p.id == id && !p.items.is_empty()).cloned()
+        };
+        self.resolved_cabins = lookup(self.cabins);
+        self.resolved_canteen = lookup(self.canteen);
+        self.resolved_clinic = lookup(self.clinic);
+        self.resolved_sport = lookup(self.sport);
+        self.resolved_campfire = lookup(self.campfire);
+        self.resolved_details = lookup(self.details);
+        self.resolved_fence = self
+            .perimeter_fence
+            .and_then(|id| {
+                obj_presets
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.items.iter().filter(|(m, w)| !m.is_empty() && *w > 0.0).cloned().collect::<Vec<_>>())
+                    .or_else(|| {
+                        prefabs.iter().find(|p| p.id == id).map(|p| {
+                            p.items
+                                .iter()
+                                .filter(|i| !i.model.is_empty())
+                                .map(|i| (i.model.clone(), 1.0))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+            })
+            .unwrap_or_default();
+    }
+}
+
+/// Settings for the summer camp generator.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CampGen {
@@ -276,6 +346,9 @@ pub struct CampGen {
     pub picnic_terrace: bool,
     /// Irregular perimeter fence with camp archway gate and name sign.
     pub fence: bool,
+    /// Extra gap between perimeter fence segments in metres (negative overlaps panels).
+    #[serde(default)]
+    pub fence_spacing: f32,
     /// Share of non-gate perimeter sides left open to the forest, 0..1.
     pub fence_open: f32,
     /// Access road from the gate to the nearest road on the map (or curving out into the woods).
@@ -302,6 +375,11 @@ pub struct CampGen {
     pub yard_surface: String,
     pub path_surface: String,
     pub parking_surface: String,
+    #[serde(default)]
+    pub presets: CampPresets,
+    /// Fitted perimeter polygon computed on the last build so outlines match expanded prefabs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fitted_perimeter: Vec<Point>,
 }
 
 impl Default for CampGen {
@@ -328,6 +406,7 @@ impl CampGen {
                 campfire: true,
                 picnic_terrace: true,
                 fence: true,
+                fence_spacing: 0.0,
                 fence_open: 0.0,
                 road: true,
                 road_family: "asf3".into(),
@@ -342,6 +421,8 @@ impl CampGen {
                 yard_surface: String::new(),
                 path_surface: String::new(),
                 parking_surface: String::new(),
+                presets: CampPresets::default(),
+                fitted_perimeter: Vec::new(),
             },
             CampStyle::Livonia => Self {
                 seed: 1,
@@ -358,6 +439,7 @@ impl CampGen {
                 campfire: true,
                 picnic_terrace: true,
                 fence: true,
+                fence_spacing: 0.0,
                 fence_open: 0.35,
                 road: true,
                 road_family: "mud".into(),
@@ -372,6 +454,8 @@ impl CampGen {
                 yard_surface: String::new(),
                 path_surface: String::new(),
                 parking_surface: String::new(),
+                presets: CampPresets::default(),
+                fitted_perimeter: Vec::new(),
             },
         }
     }
@@ -424,7 +508,7 @@ fn footprint_slope_deg(w: &World, foot: &Footprint) -> f32 {
 }
 
 /// Convex hull (Andrew's monotone chain) in CCW order.
-fn convex_hull(mut pts: Vec<Point>) -> Vec<Point> {
+pub(crate) fn convex_hull(mut pts: Vec<Point>) -> Vec<Point> {
     if pts.len() < 3 {
         return pts;
     }
@@ -451,7 +535,7 @@ fn convex_hull(mut pts: Vec<Point>) -> Vec<Point> {
 }
 
 /// Simplifies consecutive vertices closer than `min_edge` so fence edges stay clean and natural.
-fn simplify_hull(poly: &[Point], min_edge: f32) -> Vec<Point> {
+pub(crate) fn simplify_hull(poly: &[Point], min_edge: f32) -> Vec<Point> {
     if poly.len() <= 4 {
         return poly.to_vec();
     }
@@ -664,6 +748,102 @@ impl<'a> CampBuilder<'a> {
             self.out.pads.push((idx, [foot.half[0], foot.half[1]]));
         }
         idx
+    }
+
+    fn prefab_local_bounds(&self, prefab: &Prefab) -> ([f32; 2], [f32; 2]) {
+        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for item in &prefab.items {
+            let info = self.db.get(&item.model);
+            let sc = if item.scale > 0.01 { item.scale } else { 1.0 };
+            let (hx, hz) = if info.known {
+                ((info.max[0] - info.min[0]).abs() * 0.5 * sc, (info.max[2] - info.min[2]).abs() * 0.5 * sc)
+            } else {
+                (3.0 * sc, 3.0 * sc)
+            };
+            let (sy, cy) = item.yaw.to_radians().sin_cos();
+            let ex = (cy * hx).abs() + (sy * hz).abs();
+            let ez = (sy * hx).abs() + (cy * hz).abs();
+            lo[0] = lo[0].min(item.x - ex);
+            hi[0] = hi[0].max(item.x + ex);
+            lo[1] = lo[1].min(item.z - ez);
+            hi[1] = hi[1].max(item.z + ez);
+        }
+        if lo[0] > hi[0] {
+            return ([-4.0, -4.0], [4.0, 4.0]);
+        }
+        (lo, hi)
+    }
+
+    /// Places a custom library prefab near `pref_local`, expanding beyond the initial camp radius
+    /// when `allow_expand` is true so arbitrarily large prefabs never overlap anything.
+    #[allow(clippy::too_many_arguments)]
+    fn place_prefab(
+        &mut self,
+        prefab: &Prefab,
+        origin: Point,
+        camp_yaw: f32,
+        pref_local: Point,
+        base_local_yaw: f32,
+        gap: f32,
+        allow_expand: bool,
+        pad: bool,
+    ) -> Option<PlacedPose> {
+        let (lo, hi) = self.prefab_local_bounds(prefab);
+        let half = [((hi[0] - lo[0]) * 0.5).max(1.5), ((hi[1] - lo[1]) * 0.5).max(1.5)];
+        let mid_l = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
+        let yaw = base_local_yaw + camp_yaw;
+        let (sy, cy) = yaw.to_radians().sin_cos();
+        let step = (half[0].max(half[1]) + gap + 4.0).max(8.0);
+        let max_rings = if allow_expand { 12 } else { 4 };
+
+        let mut chosen: Option<(Point, Point, Footprint)> = None;
+        'search: for ring in 0..=max_rings {
+            let count = if ring == 0 { 1 } else { 12 };
+            let r = ring as f32 * step;
+            for k in 0..count {
+                let a = k as f32 * TAU / count as f32;
+                let local = [pref_local[0] + a.cos() * r, pref_local[1] + a.sin() * r];
+                let off = to_world_vec(local[0], local[1], camp_yaw);
+                let pos = [origin[0] + off[0], origin[1] + off[1]];
+                let fc = [pos[0] + mid_l[0] * cy + mid_l[1] * sy, pos[1] - mid_l[0] * sy + mid_l[1] * cy];
+                let foot = Footprint::new(fc, yaw, half);
+                if !self.on_dry_land(fc) || !foot.corners().iter().all(|&c| self.on_dry_land(c)) {
+                    continue;
+                }
+                if !allow_expand && !self.in_bounds(&foot) {
+                    continue;
+                }
+                if !self.fits_solid(&foot, gap) {
+                    continue;
+                }
+                if ring < max_rings - 2 && footprint_slope_deg(self.w, &foot) > self.g.max_slope {
+                    continue;
+                }
+                chosen = Some((pos, local, foot));
+                break 'search;
+            }
+        }
+        let (pos, local, foot) = chosen?;
+        let objs = prefab.objects_at(pos[0], pos[1], yaw, &self.w.height);
+        let mut first_idx = None;
+        for (model, mut o) in objs {
+            o.model = self.w.objects.intern(&model);
+            let info = self.db.get(&model);
+            let ifp = if info.known { Footprint::of(&o, &info) } else { Footprint::new([o.x, o.z], o.yaw, [2.0, 2.0]) };
+            let idx = self.out.objects.len();
+            self.out.objects.push(o);
+            self.solids.push(ifp);
+            self.camp_boxes.push(ifp);
+            first_idx.get_or_insert(idx);
+        }
+        self.solids.push(foot);
+        self.camp_boxes.push(foot);
+        if pad && self.g.flatten {
+            if let Some(idx) = first_idx {
+                self.out.plates.push((idx, foot.grown(1.0)));
+            }
+        }
+        Some(PlacedPose { pos, yaw, local, foot })
     }
 
     /// Searches organically around `pref_local` (in camp-local frame) for the flattest,
@@ -1001,6 +1181,17 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
     let mut cabins: Vec<PlacedPose> = Vec::new();
     let mut glade_hearts: Vec<Point> = Vec::new();
     let try_place_cabin = |b: &mut CampBuilder, cabins: &mut Vec<PlacedPose>, local: Point, face_local: Point, rng: &mut StdRng| -> bool {
+        if let Some(prefab) = g.presets.resolved_cabins.clone() {
+            let foff = to_world_vec(face_local[0], face_local[1], camp_yaw);
+            let off = to_world_vec(local[0], local[1], camp_yaw);
+            let base_lyaw = yaw_for_south_front(foff[0] - off[0], foff[1] - off[1]) - camp_yaw + rng.gen_range(-11.0..11.0) * org;
+            if let Some(pose) = b.place_prefab(&prefab, origin, camp_yaw, local, base_lyaw, 2.2, true, true) {
+                cabins.push(pose);
+                b.out.homes += 1;
+                return true;
+            }
+            return false;
+        }
         let mut best: Option<(f32, Point, f32, Point)> = None;
         for attempt in 0..14 {
             let jitter = if attempt == 0 { 0.0 } else { 3.5 + attempt as f32 * 1.8 };
@@ -1300,7 +1491,13 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
     let mut clinic_pose: Option<PlacedPose> = None;
 
     if g.canteen {
-        if liv {
+        if let Some(prefab) = g.presets.resolved_canteen.clone() {
+            if let Some(pose) = b.place_prefab(&prefab, origin, camp_yaw, hub_pref, hub_face_south_yaw, 2.5, true, true) {
+                b.out.others += 1;
+                b.dirt_polys.push(pose.foot.grown(2.0).corners().to_vec());
+                pub_pose = Some(pose);
+            }
+        } else if liv {
             // Livonia covered timber pavilion (slum_roof5) + companion camp hut(s)
             let r_half = b.model_half(SLUM_ROOF5, [3.85, 5.3]);
             if let Some((pos, yaw, local, foot)) = b.find_spot(origin, camp_yaw, hub_pref, r_half, hub_face_south_yaw, 30.0, 2.2, 52, &mut rng) {
@@ -1359,7 +1556,14 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
                 [lmid_x + c_side * rng.gen_range(16.0..28.0), cz]
             }
         };
-        if liv {
+        if let Some(prefab) = g.presets.resolved_clinic.clone() {
+            let face_yaw = yaw_for_south_front(lmid_x - clinic_pref[0], lmid_z - clinic_pref[1]);
+            if let Some(pose) = b.place_prefab(&prefab, origin, camp_yaw, clinic_pref, face_yaw, 2.5, true, true) {
+                b.out.others += 1;
+                b.dirt_polys.push(pose.foot.grown(2.0).corners().to_vec());
+                clinic_pose = Some(pose);
+            }
+        } else if liv {
             let h_half = b.model_half(SLUM_HOUSE3, [4.0, 4.6]);
             let face_yaw = yaw_for_south_front(lmid_x - clinic_pref[0], lmid_z - clinic_pref[1]);
             if let Some((pos, yaw, local, foot)) = b.find_spot(origin, camp_yaw, clinic_pref, h_half, face_yaw, 32.0, 2.2, 48, &mut rng) {
@@ -1482,7 +1686,12 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
         } else {
             [lmid_x + rng.gen_range(-10.0..10.0) * org, lmid_z + rng.gen_range(-10.0..10.0) * org]
         };
-        if let Some((pos, _, _, foot)) = b.find_spot(origin, camp_yaw, pref, [4.6, 4.6], 0.0, 30.0, 1.2, 52, &mut rng) {
+        if let Some(prefab) = g.presets.resolved_campfire.clone() {
+            if let Some(pose) = b.place_prefab(&prefab, origin, camp_yaw, pref, rng.gen_range(0.0..360.0), 1.5, true, true) {
+                campfire_pos = Some(pose.pos);
+                b.dirt_polys.push(pose.foot.grown(1.5).corners().to_vec());
+            }
+        } else if let Some((pos, _, _, foot)) = b.find_spot(origin, camp_yaw, pref, [4.6, 4.6], 0.0, 30.0, 1.2, 52, &mut rng) {
             campfire_pos = Some(pos);
             b.dirt_polys.push(circle_polygon(pos, 4.5, 12));
             let decal_idx = b.place_obj(SCORCH_DECAL, pos, rng.gen_range(0.0..360.0), [1.2, 1.2], true, true, false);
@@ -1531,7 +1740,11 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
         }
         for spot in sport_spots {
             let cyaw = if rng.gen_bool(0.5) { 0.0 } else { 90.0 } + rng.gen_range(-24.0..24.0) * org;
-            if b.place_sports_court(origin, camp_yaw, spot, cyaw, 32.0, football, &mut rng).is_some() {
+            if let Some(prefab) = g.presets.resolved_sport.clone() {
+                if b.place_prefab(&prefab, origin, camp_yaw, spot, cyaw, 2.0, true, true).is_some() {
+                    break;
+                }
+            } else if b.place_sports_court(origin, camp_yaw, spot, cyaw, 32.0, football, &mut rng).is_some() {
                 break;
             }
         }
@@ -1539,7 +1752,12 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
 
     // ---------------------------------------------------------------- utilities & service details (varied positions!)
     job.stage("Placing camp details and utilities");
-    if details > 0.05 {
+    if details > 0.05 && g.presets.resolved_details.is_some() {
+        let prefab = g.presets.resolved_details.clone().unwrap();
+        for spot in [[lx0 - 8.0, lmid_z], [lx1 + 8.0, lmid_z], [lmid_x, lz1 + 10.0], [lmid_x, lz0 - 10.0]] {
+            b.place_prefab(&prefab, origin, camp_yaw, spot, rng.gen_range(0.0..360.0), 1.2, true, false);
+        }
+    } else if details > 0.05 {
         let mut nook_candidates = vec![
             [lx0 - rng.gen_range(5.0..12.0), lmid_z + rng.gen_range(-8.0..14.0)],
             [lx1 + rng.gen_range(5.0..12.0), lmid_z + rng.gen_range(-8.0..14.0)],
@@ -1622,14 +1840,13 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
     let hull_pad = rng.gen_range(5.8..10.2);
     let hull_min_edge = rng.gen_range(10.5..17.5);
     let mut hull_pts: Vec<Point> = Vec::new();
+    // Always enclose all placed camp boxes (including oversized custom prefabs beyond initial radius).
     for bx in &b.camp_boxes {
         let pad = bx.reach() + hull_pad;
         for k in 0..8 {
             let a = k as f32 * TAU / 8.0;
             let p = [bx.centre[0] + a.cos() * pad, bx.centre[1] + a.sin() * pad];
-            if b.area.outlines.is_empty() || b.area.contains(p) {
-                hull_pts.push(p);
-            }
+            hull_pts.push(p);
         }
     }
     let mut perimeter = if !b.area.outlines.is_empty() && hull_pts.len() < 4 {
@@ -1701,58 +1918,107 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
             }
         }
 
-        // Lay fence segments along the irregular perimeter polygon
-        let (f_model, f_hole, f_pole, seg_len) = if liv {
+        // Lay fence segments along the irregular perimeter polygon using unified `gen::fence_objects`.
+        let (f_model, f_hole, _f_pole, seg_len) = if liv {
             (WALL_VILVAR2_4, WALL_VILVAR2_4_D, WALL_VILVAR2_POLE, 4.0f32)
         } else {
             (WALL_FEN1_5, WALL_FEN1_5_HOLE, WALL_FEN1_5_POLE, 5.0f32)
         };
         let open_share = g.fence_open.clamp(0.0, 0.9);
         let hole_rate = rng.gen_range(0.06..0.18f64);
-        for i in 0..perimeter.len() {
+        let n_edges = perimeter.len();
+        let mut active_edges = vec![true; n_edges];
+        for i in 0..n_edges {
             if i != gate_edge && open_share > 0.01 && rng.gen_bool(open_share as f64) {
+                active_edges[i] = false;
+            }
+        }
+        // Group consecutive active edges into polylines so corners join cleanly.
+        let mut edge_runs: Vec<(Vec<Point>, Option<f32>)> = Vec::new();
+        let mut visited = vec![false; n_edges];
+        for start in 0..n_edges {
+            if !active_edges[start] || visited[start] {
                 continue;
             }
-            let (pa, pb) = (perimeter[i], perimeter[(i + 1) % perimeter.len()]);
-            let d = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
-            if d < 1.5 {
-                continue;
-            }
-            let (ux, uz) = ((pb[0] - pa[0]) / d, (pb[1] - pa[1]) / d);
-            let fyaw = (-uz).atan2(ux).to_degrees();
-            if b.on_dry_land(pa) && (pa[0] - gate_pos[0]).hypot(pa[1] - gate_pos[1]) > gate_half[0] + 0.8 {
-                b.place_obj(f_pole, pa, fyaw, [0.1, 0.1], false, false, false);
-            }
-            if i == gate_edge {
-                // Lay fence segments outward from both gate posts so they snap flush to `wall_gate_camp`
-                let to_a = (ga[0] - gate_pos[0]).hypot(ga[1] - gate_pos[1]);
-                let to_b = (gb[0] - gate_pos[0]).hypot(gb[1] - gate_pos[1]);
-                for (dir, reach) in [(-1.0f32, to_a), (1.0f32, to_b)] {
-                    let mut dist = gate_half[0] + seg_len * 0.5;
-                    while dist <= reach - seg_len * 0.25 {
-                        let p = [gate_pos[0] + ux * dir * dist, gate_pos[1] + uz * dir * dist];
-                        if b.on_dry_land(p) {
-                            let m = if dist > gate_half[0] + seg_len * 1.5 && rng.gen_bool(hole_rate) { f_hole } else { f_model };
-                            b.place_obj(m, p, fyaw, [seg_len * 0.5, 0.2], false, false, false);
-                        }
-                        dist += seg_len;
-                    }
-                }
-            } else {
-                let steps = (d / seg_len).round().max(1.0) as usize;
-                for s in 0..steps {
-                    let t = (s as f32 + 0.5) / steps as f32;
-                    let p = [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t];
-                    if (p[0] - gate_pos[0]).hypot(p[1] - gate_pos[1]) < gate_half[0] + seg_len * 0.48 {
-                        continue;
-                    }
-                    if !b.on_dry_land(p) {
-                        continue;
-                    }
-                    let m = if rng.gen_bool(hole_rate) { f_hole } else { f_model };
-                    b.place_obj(m, p, fyaw, [seg_len * 0.5, 0.2], false, false, false);
+            let mut s = start;
+            if active_edges.iter().any(|&a| !a) {
+                while active_edges[(s + n_edges - 1) % n_edges] && !visited[(s + n_edges - 1) % n_edges] {
+                    s = (s + n_edges - 1) % n_edges;
+                    if s == start { break; }
                 }
             }
+            let mut line = vec![perimeter[s]];
+            let mut gate_s = None;
+            let mut acc = 0.0f32;
+            let mut cur = s;
+            while active_edges[cur] && !visited[cur] {
+                visited[cur] = true;
+                let pa = perimeter[cur];
+                let pb = perimeter[(cur + 1) % n_edges];
+                if cur == gate_edge {
+                    gate_s = Some(acc + (gate_pos[0] - pa[0]).hypot(gate_pos[1] - pa[1]));
+                }
+                acc += (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
+                line.push(pb);
+                cur = (cur + 1) % n_edges;
+                if cur == s { break; }
+            }
+            if line.len() >= 2 {
+                edge_runs.push((line, gate_s));
+            }
+        }
+        let use_custom = !g.presets.resolved_fence.is_empty();
+        for (line, gate_s) in edge_runs {
+            let mut total = 0.0f32;
+            for w in line.windows(2) {
+                total += (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            }
+            let mut openings = Vec::new();
+            if let Some(gs) = gate_s {
+                let mut main_gap = FenceOpening { at: gs, width: (gate_half[0] * 2.0).max(6.0), ..Default::default() };
+                main_gap.set_kind(OpeningKind::Gap, false);
+                openings.push(main_gap);
+            }
+            if !use_custom {
+                let mut s_pos = seg_len;
+                while s_pos < total - seg_len {
+                    let near_gate = gate_s.is_some_and(|gs| (s_pos - gs).abs() < gate_half[0] + seg_len * 1.5);
+                    if !near_gate && rng.gen_bool(hole_rate) {
+                        let mut dmg = FenceOpening { at: s_pos, width: 0.0, ..Default::default() };
+                        dmg.set_kind(OpeningKind::Damaged, false);
+                        openings.push(dmg);
+                    }
+                    s_pos += seg_len + g.fence_spacing.max(0.0);
+                }
+            }
+            let fg = FenceGen {
+                model: if use_custom { g.presets.resolved_fence[0].0.clone() } else { f_model.to_string() },
+                resolved: if use_custom { g.presets.resolved_fence.clone() } else { Vec::new() },
+                spacing: g.fence_spacing,
+                join_corners: true,
+                close_corners: false,
+                follow_slope: true,
+                fill_with_shorter: true,
+                openings,
+                seed: rng.gen(),
+                ..Default::default()
+            };
+            let _ = f_hole;
+            let objs = gen::fence_objects(b.w, b.db, &line, &fg);
+            let mut placed_fps = Vec::with_capacity(objs.len());
+            for o in objs {
+                if !b.on_dry_land([o.x, o.z]) {
+                    continue;
+                }
+                let path = b.w.objects.models[o.model as usize].path.clone();
+                let info = b.db.get(&path);
+                let fp = if info.known { Footprint::of(&o, &info) } else { Footprint::new([o.x, o.z], o.yaw, [seg_len * 0.5, 0.25]) };
+                if !b.solids.iter().any(|s| s.gap(&fp) < -0.15) {
+                    placed_fps.push(fp);
+                    b.out.objects.push(o);
+                }
+            }
+            b.solids.extend(placed_fps);
         }
     }
 
@@ -1839,7 +2105,7 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
             if let Ok(road) = gen::build_route(b.w, db, &req, catalog, job) {
                 let width = if family.to_ascii_lowercase().starts_with("mud") { 5.2 } else { 6.4 };
                 let profile = if g.flatten {
-                    road.centerline.iter().map(|&[x, z]| [x, b.w.height.sample(x, z), z]).collect()
+                    road.centerline.iter().map(|&[x, z]| [x, z, b.w.height.sample(x, z)]).collect()
                 } else {
                     Vec::new()
                 };
@@ -1988,6 +2254,7 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], area: &Area, 
         b.out.cleared = Clearing::new(vec![clear_poly], std::mem::take(&mut b.clear_lines), KeptSurfaces::default());
     }
 
+    b.out.perimeter = perimeter;
     Ok(b.out)
 }
 
@@ -2141,5 +2408,33 @@ mod tests {
                 assert!(terrain_slope_deg(&w, [o.x, o.z]) <= g.max_slope + 0.5, "cabin on steep cliff");
             }
         }
+    }
+
+    #[test]
+    fn camp_large_custom_prefab_expands_perimeter_without_dropping_it() {
+        let db = ModelDb::new(PathBuf::from("nonexistent_work_drive"));
+        let mut w = flat_world();
+        let mut g = CampGen::preset(CampStyle::Chernarus);
+        g.radius = 42.0;
+        g.cabins = 2;
+        g.canteen = true;
+        let big = Prefab {
+            id: 999,
+            name: "BigHall".into(),
+            folder: String::new(),
+            place: None,
+            front: Default::default(),
+            items: vec![
+                crate::library::PrefabItem { model: VILLAGE_PUB.into(), x: -24.0, elevation: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, flags: 0 },
+                crate::library::PrefabItem { model: VILLAGE_PUB.into(), x: 24.0, elevation: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, flags: 0 },
+            ],
+        };
+        g.presets.canteen = Some(999);
+        g.presets.resolve_prefabs(&[big], &[]);
+        let area = Area::round([512.0, 512.0], g.radius);
+        let res = build(&mut w, &db, &[], &area, &g, &Job::default()).unwrap();
+        assert!(res.perimeter.len() >= 3, "expected fitted perimeter");
+        let max_r = res.perimeter.iter().map(|p| (p[0] - 512.0).hypot(p[1] - 512.0)).fold(0.0f32, f32::max);
+        assert!(max_r > g.radius, "perimeter ({max_r:.1} m) should expand beyond radius ({:.1} m)", g.radius);
     }
 }

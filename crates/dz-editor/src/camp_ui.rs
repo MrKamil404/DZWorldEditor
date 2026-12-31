@@ -35,7 +35,15 @@ fn area_of(w: &World, target: &GenTarget, g: &CampGen) -> Option<Area> {
 /// The outline of the selected summer camp when placed at a point, drawn over the map.
 pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
     let Some(g) = app.selected_generator.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)) else { return Vec::new() };
-    let (GeneratorKind::SummerCamp(c), GenTarget::Point(p)) = (&g.kind, &g.target) else { return Vec::new() };
+    let GeneratorKind::SummerCamp(c) = &g.kind else { return Vec::new() };
+    if !c.fitted_perimeter.is_empty() && !g.objects.is_empty() {
+        let mut ring = c.fitted_perimeter.clone();
+        if let Some(&first) = ring.first() {
+            ring.push(first);
+        }
+        return vec![(ring, 1.0)];
+    }
+    let GenTarget::Point(p) = &g.target else { return Vec::new() };
     let ring = |r: f32| {
         (0..=72)
             .map(|k| {
@@ -60,6 +68,8 @@ pub(super) fn run(app: &mut App, id: u64) {
     if app.ground_locked() {
         (g.flatten, g.paint) = (false, false);
     }
+    let all_prefabs: Vec<_> = app.library.prefabs.iter().chain(&app.built_in_prefabs).cloned().collect();
+    g.presets.resolve_prefabs(&all_prefabs, &app.all_object_presets());
     let (label, db, catalog) = (inst.name.clone(), app.db.clone(), app.road_catalog.clone());
     let mut copy = town::copy_for(w, id, &area);
     let start = doc.history.revision;
@@ -72,12 +82,16 @@ pub(super) fn run(app: &mut App, id: u64) {
         let mut tiles = dz_core::landscape::polygon_tiles(&copy, &paint);
         let dropped = dz_core::maskmod::keep_tile_limit(&copy, &mut tiles);
         made.paint.clear();
+        let perimeter = std::mem::take(&mut made.perimeter);
         let (cabins, others, total) = (made.homes, made.others, made.objects.len());
         Ok(Box::new(move |a: &mut App| {
             let Some(d) = a.doc.as_mut() else { return };
             if !d.world.generators.iter().any(|g| g.id == id) { return; }
             let same = d.history.revision == start;
             let put = town::put(&mut d.world, &db, id, made, &models);
+            if let Some(GeneratorKind::SummerCamp(c)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                c.fitted_perimeter = perimeter;
+            }
             d.history.push(label.clone(), Change::Group(put.changes));
             d.dirty.objects = true;
             a.selection.retain(|i| d.world.objects.get(*i).is_some());
@@ -124,6 +138,7 @@ fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, va
 
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut CampGen, cx: &KindContext) {
     let Some(p) = &cx.camp else { return };
+    let before_geom = (g.style, g.layout, g.seed, g.radius.to_bits());
     let mut style = g.style;
     let mut changed = false;
     row(ui, &t("Camp style"), |ui| {
@@ -181,6 +196,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut CampGen, cx: &KindContext) {
     group(ui, "camp_perimeter", t("Fence, road and walkways"), false, |ui| {
         crate::theme::check(ui, &mut g.fence, t("Perimeter fence and gate"));
         if g.fence {
+            crate::theme::slider_field(ui, &t("Fence spacing"), crate::theme::ValueField::new(&mut g.fence_spacing, -2.0..=10.0).suffix(" m"))
+                .on_hover_text(t("Gap between fence pieces; negative values overlap them."));
             share(ui, t("Open forest edge"), &mut g.fence_open);
         }
         crate::theme::check(ui, &mut g.road, t("Access road"));
@@ -202,6 +219,19 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut CampGen, cx: &KindContext) {
         crate::theme::check(ui, &mut g.paths, t("Internal walkways"));
     });
 
+    let pal = crate::theme::pal();
+    let n_presets = g.presets.count();
+    let badge_presets = if n_presets == 0 { t("Default") } else { tf("{0} custom", &[&n_presets.to_string()]) };
+    crate::theme::section_badge(ui, &t("Element prefabs"), false, Some((&badge_presets, pal.text_dim)), |ui| {
+        prefab_slot(ui, &t("Cabins"), "camp_preset_cabins", &mut g.presets.cabins, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Canteen"), "camp_preset_canteen", &mut g.presets.canteen, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Medical clinic"), "camp_preset_clinic", &mut g.presets.clinic, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Sports area"), "camp_preset_sport", &mut g.presets.sport, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Campfire ring"), "camp_preset_campfire", &mut g.presets.campfire, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Camp details"), "camp_preset_details", &mut g.presets.details, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        object_preset_slot(ui, &t("Perimeter fence"), "camp_preset_fence", &mut g.presets.perimeter_fence, &cx.object_items, &cx.thumbs, cx.selected_preset);
+    });
+
     group(ui, "camp_details", t("Details and trees"), false, |ui| {
         share(ui, t("Camp details"), &mut g.details);
         ui.weak(t("Lamps beside cabins, benches, water pump, noticeboards, toilets, utility shed, woodpiles and parked wrecks."));
@@ -220,4 +250,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut CampGen, cx: &KindContext) {
             layer_pick(ui, "camp_park", t("Entrance parking"), &mut g.parking_surface, &cx.layers, &cx.layer_pics);
         }
     });
+    if (g.style, g.layout, g.seed, g.radius.to_bits()) != before_geom {
+        g.fitted_perimeter.clear();
+    }
 }

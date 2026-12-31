@@ -1393,6 +1393,9 @@ pub struct Town {
     pub others: usize,
     /// Corners of blocks with city houses near them, and how many of those have a corner house.
     pub corners: [usize; 2],
+    /// Final fitted perimeter polygon computed by generators like `camp` and `military`
+    /// (empty for generators that do not compute one).
+    pub perimeter: Vec<[f32; 2]>,
 }
 
 /// Makes a place in `area` of the map `w`. Nothing of it is put on the map yet, see [`put`].

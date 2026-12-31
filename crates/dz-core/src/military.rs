@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::footprint::{Footprint, Point, Solids};
 use crate::gen::{self, InlandWater, RouteRequest};
-use crate::library::{FenceGen, FenceOpening, OpeningKind};
+use crate::library::{FenceGen, FenceOpening, ObjectPreset, OpeningKind, Prefab};
 use crate::model_info::{ModelDb, ModelInfo};
 use crate::objects::Obj;
 use crate::town::{Area, Clearing, KeptSurfaces, Town, TownPaint, TownRoad};
@@ -377,6 +377,83 @@ fn default_link_road() -> f32 { 220.0 }
 fn default_max_slope() -> f32 { 13.0 }
 fn default_road_family() -> String { "asf3".into() }
 
+/// Optional library `Prefab` overrides for individual military base element groups
+/// (plus `ObjectPreset` or `Prefab` override for the perimeter fence).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MilitaryPresets {
+    pub hq: Option<u64>,
+    pub barracks: Option<u64>,
+    pub tents: Option<u64>,
+    pub watchtowers: Option<u64>,
+    pub fortifications: Option<u64>,
+    pub vehicles: Option<u64>,
+    pub containers: Option<u64>,
+    pub details: Option<u64>,
+    pub perimeter_fence: Option<u64>,
+    #[serde(skip)] pub resolved_hq: Option<Prefab>,
+    #[serde(skip)] pub resolved_barracks: Option<Prefab>,
+    #[serde(skip)] pub resolved_tents: Option<Prefab>,
+    #[serde(skip)] pub resolved_watchtowers: Option<Prefab>,
+    #[serde(skip)] pub resolved_fortifications: Option<Prefab>,
+    #[serde(skip)] pub resolved_vehicles: Option<Prefab>,
+    #[serde(skip)] pub resolved_containers: Option<Prefab>,
+    #[serde(skip)] pub resolved_details: Option<Prefab>,
+    #[serde(skip)] pub resolved_fence: Vec<(String, f32)>,
+}
+
+impl MilitaryPresets {
+    pub fn count(&self) -> usize {
+        [
+            self.hq,
+            self.barracks,
+            self.tents,
+            self.watchtowers,
+            self.fortifications,
+            self.vehicles,
+            self.containers,
+            self.details,
+            self.perimeter_fence,
+        ]
+        .into_iter()
+        .flatten()
+        .count()
+    }
+
+    pub fn resolve_prefabs(&mut self, prefabs: &[Prefab], obj_presets: &[ObjectPreset]) {
+        let lookup = |id: Option<u64>| -> Option<Prefab> {
+            let id = id?;
+            prefabs.iter().find(|p| p.id == id && !p.items.is_empty()).cloned()
+        };
+        self.resolved_hq = lookup(self.hq);
+        self.resolved_barracks = lookup(self.barracks);
+        self.resolved_tents = lookup(self.tents);
+        self.resolved_watchtowers = lookup(self.watchtowers);
+        self.resolved_fortifications = lookup(self.fortifications);
+        self.resolved_vehicles = lookup(self.vehicles);
+        self.resolved_containers = lookup(self.containers);
+        self.resolved_details = lookup(self.details);
+        self.resolved_fence = self
+            .perimeter_fence
+            .and_then(|id| {
+                obj_presets
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.items.iter().filter(|(m, w)| !m.is_empty() && *w > 0.0).cloned().collect::<Vec<_>>())
+                    .or_else(|| {
+                        prefabs.iter().find(|p| p.id == id).map(|p| {
+                            p.items
+                                .iter()
+                                .filter(|i| !i.model.is_empty())
+                                .map(|i| (i.model.clone(), 1.0))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+            })
+            .unwrap_or_default();
+    }
+}
+
 /// Settings for the standalone military base generator.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -394,6 +471,9 @@ pub struct MilitaryGen {
     pub heading: Option<f32>,
     #[serde(default = "default_true")]
     pub perimeter: bool,
+    /// Extra gap between perimeter fence/wall segments in metres (negative overlaps panels).
+    #[serde(default)]
+    pub fence_spacing: f32,
     #[serde(default = "default_true")]
     pub watchtowers: bool,
     #[serde(default = "default_fortifications")]
@@ -425,6 +505,11 @@ pub struct MilitaryGen {
     pub paint: bool,
     pub concrete_surface: String,
     pub yard_surface: String,
+    #[serde(default)]
+    pub presets: MilitaryPresets,
+    /// Fitted perimeter polygon computed on the last build so outlines match expanded prefabs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fitted_perimeter: Vec<Point>,
 }
 
 impl Default for MilitaryGen {
@@ -478,6 +563,7 @@ impl MilitaryGen {
             buildings,
             heading: None,
             perimeter: purpose != MilitaryPurpose::Checkpoint,
+            fence_spacing: 0.0,
             watchtowers: purpose != MilitaryPurpose::Checkpoint || size != MilitarySize::Outpost,
             fortifications,
             tents_and_camo,
@@ -494,6 +580,8 @@ impl MilitaryGen {
             paint: true,
             concrete_surface: String::new(),
             yard_surface: String::new(),
+            presets: MilitaryPresets::default(),
+            fitted_perimeter: Vec::new(),
         }
     }
 
@@ -893,6 +981,154 @@ impl<'a> MilBuilder<'a> {
         self.out.objects.len() - 1
     }
 
+    fn prefab_local_bounds(&self, prefab: &Prefab) -> ([f32; 2], [f32; 2]) {
+        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for item in &prefab.items {
+            let info = self.db.get(&item.model);
+            let sc = if item.scale > 0.01 { item.scale } else { 1.0 };
+            let (hx, hz) = if info.known {
+                ((info.max[0] - info.min[0]).abs() * 0.5 * sc, (info.max[2] - info.min[2]).abs() * 0.5 * sc)
+            } else {
+                (3.0 * sc, 3.0 * sc)
+            };
+            let (sy, cy) = item.yaw.to_radians().sin_cos();
+            let ex = (cy * hx).abs() + (sy * hz).abs();
+            let ez = (sy * hx).abs() + (cy * hz).abs();
+            lo[0] = lo[0].min(item.x - ex);
+            hi[0] = hi[0].max(item.x + ex);
+            lo[1] = lo[1].min(item.z - ez);
+            hi[1] = hi[1].max(item.z + ez);
+        }
+        if lo[0] > hi[0] {
+            return ([-4.0, -4.0], [4.0, 4.0]);
+        }
+        (lo, hi)
+    }
+
+    /// Places a custom library prefab near `preferred` without overlapping any existing solid or
+    /// road. When `allow_expand` is true, searches spirally beyond the initial base radius so
+    /// oversized prefabs always fit and trigger dynamic perimeter expansion.
+    fn place_prefab(
+        &mut self,
+        prefab: &Prefab,
+        preferred: Point,
+        yaw_rad: f32,
+        gap: f32,
+        allow_expand: bool,
+        pad: bool,
+        as_building: bool,
+    ) -> Option<Footprint> {
+        let (lo, hi) = self.prefab_local_bounds(prefab);
+        let half = [((hi[0] - lo[0]) * 0.5).max(1.5), ((hi[1] - lo[1]) * 0.5).max(1.5)];
+        let mid_l = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
+        let yaw_deg = yaw_rad.to_degrees().rem_euclid(360.0);
+        let (sy, cy) = yaw_deg.to_radians().sin_cos();
+        let step = (half[0].max(half[1]) + gap + 4.0).max(8.0);
+        let max_rings = if allow_expand { 12 } else { 4 };
+        let max_drop = self.g.max_slope.clamp(2.0, 45.0).to_radians().tan() * half[0].hypot(half[1]) * 2.5;
+
+        let mut chosen: Option<(Point, Footprint)> = None;
+        'search: for ring in 0..=max_rings {
+            let count = if ring == 0 { 1 } else { 12 };
+            let r = ring as f32 * step;
+            for k in 0..count {
+                let a = k as f32 * TAU / count as f32;
+                let p = [preferred[0] + a.cos() * r, preferred[1] + a.sin() * r];
+                let fc = [p[0] + mid_l[0] * cy + mid_l[1] * sy, p[1] - mid_l[0] * sy + mid_l[1] * cy];
+                let foot = Footprint::new(fc, yaw_deg, half);
+                if !foot.corners().iter().all(|&c| self.on_dry_land(c)) {
+                    continue;
+                }
+                if !allow_expand && !foot.corners().iter().all(|&c| self.area.contains(c) && self.inside_base(c, 3.0)) {
+                    continue;
+                }
+                if self.solids.hit(&foot, gap) || self.road_keepout.hit(&foot, 0.6) {
+                    continue;
+                }
+                if ring < max_rings - 2 && self.unevenness(&foot) > max_drop {
+                    continue;
+                }
+                chosen = Some((p, foot));
+                break 'search;
+            }
+        }
+        let (p, foot) = chosen?;
+        let objs = prefab.objects_at(p[0], p[1], yaw_deg, &self.w.height);
+        let mut first_idx = None;
+        for (model, mut o) in objs {
+            o.model = self.w.objects.intern(&model);
+            let info = self.db.get(&model);
+            let ifp = if info.known { Footprint::of(&o, &info) } else { Footprint::new([o.x, o.z], o.yaw, [2.0, 2.0]) };
+            let idx = self.put_solid(o, ifp);
+            first_idx.get_or_insert(idx);
+        }
+        self.solids.push(foot);
+        self.yard_polys.push(foot.grown(2.5).corners().to_vec());
+        if pad && self.g.flatten {
+            if let Some(idx) = first_idx {
+                self.out.plates.push((idx, foot.grown(1.0)));
+            }
+        }
+        if as_building {
+            self.buildings.push(PlacedBuilding { foot, yaw_rad, is_tent: false, is_garage: false });
+        }
+        Some(foot)
+    }
+
+    /// Expands `self.poly` to a convex hull enclosing the original perimeter and every placed
+    /// building/prefab footprint with at least `margin` metres of clearance.
+    fn expand_perimeter_to_fit(&mut self, plan: &mut RoadPlan, margin: f32) {
+        if self.buildings.is_empty() || self.poly.len() < 3 {
+            return;
+        }
+        let needs_expand = self.buildings.iter().any(|bld| {
+            bld.foot.corners().iter().any(|&c| {
+                !point_in_poly(c, &self.poly) || poly_edge_dist(c, &self.poly) < margin * 0.7
+            })
+        });
+        if !needs_expand {
+            return;
+        }
+        let mut pts: Vec<Point> = self.poly.clone();
+        for bld in &self.buildings {
+            let grown = bld.foot.grown(margin);
+            pts.extend_from_slice(&grown.corners());
+        }
+        let hull = crate::camp::convex_hull(pts);
+        if hull.len() >= 3 {
+            let old_gate = plan.gate_pt;
+            let old_in = plan.gate_in_dir;
+            self.poly = crate::camp::simplify_hull(&hull, 12.0);
+            // Re-project gate onto the closest point of the expanded polygon facing entrance.
+            let mut best = (f32::MAX, 0usize, self.poly[0]);
+            for i in 0..self.poly.len() {
+                let a = self.poly[i];
+                let c = self.poly[(i + 1) % self.poly.len()];
+                let mid = lerp_pt(a, c, 0.5);
+                let d = dist(mid, old_gate);
+                if d < best.0 {
+                    best = (d, i, mid);
+                }
+            }
+            plan.gate_pt = best.2;
+            plan.gate_in_dir = old_in;
+            if let Some((ri, rpt)) = plan.rear_gate {
+                let _ = ri;
+                let mut rbest = (f32::MAX, 0usize, rpt);
+                for i in 0..self.poly.len() {
+                    let a = self.poly[i];
+                    let c = self.poly[(i + 1) % self.poly.len()];
+                    let mid = lerp_pt(a, c, 0.5);
+                    let d = dist(mid, rpt);
+                    if d < rbest.0 {
+                        rbest = (d, i, mid);
+                    }
+                }
+                plan.rear_gate = Some((rbest.1, rbest.2));
+            }
+        }
+    }
+
     fn place_building(
         &mut self,
         model: &str,
@@ -1255,7 +1491,7 @@ pub fn build(
         make_perimeter_poly(&basis, r, layout, &mut rng)
     };
 
-    let plan = build_road_and_zone_plan(&basis, &poly, r, layout, g.purpose, g.size, &mut rng);
+    let mut plan = build_road_and_zone_plan(&basis, &poly, r, layout, g.purpose, g.size, &mut rng);
     let mut b = MilBuilder::new(w, db, area, g, poly);
 
     // Reserve internal roads BEFORE placing buildings so structures naturally hug roads & loops.
@@ -1279,6 +1515,9 @@ pub fn build(
 
     // 3. Organic functional clusters (HQ/Radar core, L/U barracks courtyards, Hesco tent bays, motor pool).
     place_all_zones(&mut b, &basis, &plan, &mut rng);
+
+    // Dynamically expand perimeter around any oversized custom prefabs before placing watchtowers and walls.
+    b.expand_perimeter_to_fit(&mut plan, 8.0);
 
     job.check()?;
     job.stage("Building perimeter, watchtowers and fortifications");
@@ -1352,7 +1591,7 @@ fn lay_road(
     if let Ok(road) = gen::build_route(b.w, b.db, &req, catalog, job) {
         let width = if family.to_ascii_lowercase().starts_with("mud") { 5.0 } else { 6.2 };
         let profile = if b.g.flatten {
-            road.centerline.iter().map(|&[x, z]| [x, b.w.height.sample(x, z), z]).collect()
+            road.centerline.iter().map(|&[x, z]| [x, z, b.w.height.sample(x, z)]).collect()
         } else {
             Vec::new()
         };
@@ -1700,6 +1939,12 @@ fn purpose_fill_pool(g: &MilitaryGen) -> Vec<&'static str> {
 }
 
 fn place_core_zone(b: &mut MilBuilder<'_>, centre: Point, face: f32, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_hq.clone() {
+        if let Some(fp) = b.place_prefab(&prefab, centre, face, 2.5, true, true, true) {
+            b.concrete_polys.push(blob_polygon(fp.centre, fp.half[0] + 5.0, fp.half[1] + 5.0, face, rng));
+        }
+        return;
+    }
     // Search a generous spiral around `centre` so the signature HQ / Radar / Hangar always finds room.
     let mut offsets = vec![[0.0f32, 0.0]];
     for ring in [8.0f32, 16.0, 24.0, 32.0] {
@@ -1817,6 +2062,17 @@ fn place_core_zone(b: &mut MilBuilder<'_>, centre: Point, face: f32, rng: &mut S
 /// Builds an authentic L-shaped or U-shaped barracks courtyard around a grassy/gravel yard
 /// (VMC / Kamensk / Borek pattern — never a single long line of identical barracks).
 fn place_barracks_courtyard(b: &mut MilBuilder<'_>, centre: Point, face: f32, target: usize, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_barracks.clone() {
+        let right = face + FRAC_PI_2;
+        for (fwd_d, right_d, ang) in [(-10.5f32, 0.0f32, face), (4.0, -14.0, right), (4.0, 14.0, right + PI)] {
+            if b.buildings.len() >= target {
+                break;
+            }
+            let p = [centre[0] + face.sin() * fwd_d + right.sin() * right_d, centre[1] + face.cos() * fwd_d + right.cos() * right_d];
+            b.place_prefab(&prefab, p, ang, 2.5, true, true, true);
+        }
+        return;
+    }
     let pool = [
         BARRACKS_1, BARRACKS_2, BARRACKS_3, BARRACKS_4, BARRACKS_6,
         BARRACKS_ROUND, TISY_BARRACKS, TISY_KITCHEN,
@@ -1967,6 +2223,16 @@ fn wrap_hesco_l_or_u(b: &mut MilBuilder<'_>, fp: &Footprint, face: f32, rng: &mu
 
 /// Places a 1-to-3 tent cluster tucked into Hesco bays with optional camo nets and camp furniture.
 fn place_hesco_tent_bay(b: &mut MilBuilder<'_>, centre: Point, face: f32, count: usize, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_tents.clone() {
+        let right = face + FRAC_PI_2;
+        for &(rx, fy, da) in &[(0.0f32, 0.0f32, 0.0f32), (12.0, 1.5, rng.gen_range(-0.18..0.18)), (-12.0, -1.5, rng.gen_range(-0.18..0.18))][..count.min(3)] {
+            let p = [centre[0] + right.sin() * rx + face.sin() * fy, centre[1] + right.cos() * rx + face.cos() * fy];
+            if let Some(fp) = b.place_prefab(&prefab, p, face + da, 2.0, true, true, true) {
+                wrap_hesco_l_or_u(b, &fp, face + da, rng);
+            }
+        }
+        return;
+    }
     let tents = [
         TENTS_1[0], TENTS_1[1], TENTS_1[2], TENTS_1[3], TENTS_1[4],
         TENTS_2[0], TENTS_2[1], TENTS_2[2], TENTS_2[3], TENTS_2[4],
@@ -2044,7 +2310,12 @@ fn place_watchtowers(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) 
         let to_c = seg_dir(curr, b.area.centre);
         let p = [curr[0] + to_c.sin() * 4.2, curr[1] + to_c.cos() * 4.2];
         let _ = (prev, next);
-        if b.place_prop(tower_model, p, to_c + PI, 0.0, 0.8, true, 2.0).is_some() {
+        if let Some(prefab) = b.g.presets.resolved_watchtowers.clone() {
+            if b.place_prefab(&prefab, p, to_c + PI, 1.5, false, true, false).is_some() {
+                placed += 1;
+                b.forts_placed += 1;
+            }
+        } else if b.place_prop(tower_model, p, to_c + PI, 0.0, 0.8, true, 2.0).is_some() {
             placed += 1;
             b.forts_placed += 1;
         }
@@ -2136,7 +2407,10 @@ fn place_perimeter(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
 
     let fg = FenceGen {
         model: wall_model.to_string(),
+        resolved: b.g.presets.resolved_fence.clone(),
+        spacing: b.g.fence_spacing,
         join_corners: true,
+        close_corners: true,
         follow_slope: true,
         fill_with_shorter: true,
         openings,
@@ -2144,13 +2418,19 @@ fn place_perimeter(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
         ..Default::default()
     };
     let all = gen::fence_objects(b.w, b.db, &ring, &fg);
+    // Test fence segments only against pre-existing solids so adjacent panels do not drop each other.
+    let mut placed_fps: Vec<Footprint> = Vec::with_capacity(all.len());
     for o in all {
         let path = b.w.objects.models[o.model as usize].path.clone();
         let info = b.db.get(&path);
         let fp = Footprint::of(&o, &info);
-        if !b.solids.hit(&fp, -0.05) {
-            b.put_solid(o, fp);
+        if !b.solids.hit(&fp, -0.15) {
+            placed_fps.push(fp);
+            b.out.objects.push(o);
         }
+    }
+    for fp in placed_fps {
+        b.solids.push(fp);
     }
 
     // Place the main gate hardware cleanly in the front gap.
@@ -2181,6 +2461,44 @@ fn place_perimeter(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
 
 /// Broken, organic field-camp perimeter: mixed Hesco bastion segments, wire coils and partial mesh fence.
 fn lay_field_camp_perimeter(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
+    if !b.g.presets.resolved_fence.is_empty() {
+        let mut ring = b.poly.clone();
+        if let Some(&first) = ring.first() {
+            ring.push(first);
+        }
+        let gate_s = dist(b.poly[0], plan.gate_pt);
+        let mut main_gap = FenceOpening { at: gate_s, width: 7.0, ..Default::default() };
+        main_gap.set_kind(OpeningKind::Gap, false);
+        let fg = FenceGen {
+            model: b.g.presets.resolved_fence[0].0.clone(),
+            resolved: b.g.presets.resolved_fence.clone(),
+            spacing: b.g.fence_spacing,
+            join_corners: true,
+            close_corners: true,
+            follow_slope: true,
+            fill_with_shorter: true,
+            openings: vec![main_gap],
+            seed: rng.gen(),
+            ..Default::default()
+        };
+        let all = gen::fence_objects(b.w, b.db, &ring, &fg);
+        let mut placed_fps: Vec<Footprint> = Vec::with_capacity(all.len());
+        for o in all {
+            let path = b.w.objects.models[o.model as usize].path.clone();
+            let info = b.db.get(&path);
+            let fp = Footprint::of(&o, &info);
+            if !b.solids.hit(&fp, -0.15) {
+                placed_fps.push(fp);
+                b.out.objects.push(o);
+            }
+        }
+        for fp in placed_fps {
+            b.solids.push(fp);
+        }
+        lay_outer_obstacles(b, plan, rng);
+        return;
+    }
+    let spacing = b.g.fence_spacing;
     let n = b.poly.len();
     for i in 0..n {
         let a = b.poly[i];
@@ -2218,13 +2536,13 @@ fn lay_field_camp_perimeter(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut S
                 if b.place_prop(wm, p, out_n, rng.gen_range(-8.0..8.0), 0.1, true, 0.6).is_some() {
                     b.forts_placed += 1;
                 }
-                s += rng.gen_range(7.8..9.6);
+                s += (rng.gen_range(7.8..9.6) + spacing).max(1.5);
             } else {
                 let hm = if rng.gen_bool(0.22) { HBARRIER_4M } else { HBARRIER_6M };
                 if b.place_prop(hm, p, out_n, rng.gen_range(-4.0..4.0), -0.15, true, 0.7).is_some() {
                     b.forts_placed += 1;
                 }
-                s += if hm == HBARRIER_4M { 4.8 } else { 6.8 };
+                s += (if hm == HBARRIER_4M { 4.8 } else { 6.8 } + spacing).max(1.5);
             }
         }
     }
@@ -2277,6 +2595,15 @@ fn lay_outer_obstacles(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng
 // ---------------------------------------------------------------- tactical fortifications
 
 fn place_tactical_fortifications(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_fortifications.clone() {
+        for &(zc, zang, _) in &plan.zones {
+            let p = [zc[0] + zang.sin() * 14.0, zc[1] + zang.cos() * 14.0];
+            if b.place_prefab(&prefab, p, zang, 1.5, true, true, false).is_some() {
+                b.forts_placed += 1;
+            }
+        }
+        return;
+    }
     // Place sandbag firing arcs near road junctions & key flank sightlines.
     for line in std::iter::once(&plan.main_line).chain(plan.branches.iter()) {
         for &node in line.iter().skip(1).take(3) {
@@ -2325,6 +2652,13 @@ fn place_tactical_fortifications(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &
 // ---------------------------------------------------------------- containers & vehicles
 
 fn place_containers(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_containers.clone() {
+        for &(zc, zang, _) in plan.zones.iter().take(2) {
+            let p = [zc[0] + (zang + 0.6).sin() * 16.0, zc[1] + (zang + 0.6).cos() * 16.0];
+            b.place_prefab(&prefab, p, zang, 1.5, true, true, false);
+        }
+        return;
+    }
     let depots = match b.g.size {
         MilitarySize::Outpost => 1,
         MilitarySize::Base => 2,
@@ -2384,6 +2718,15 @@ fn place_containers(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
 }
 
 fn place_vehicles(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_vehicles.clone() {
+        let want = ((match b.g.size { MilitarySize::Outpost => 2.0, MilitarySize::Base => 3.0, MilitarySize::Complex => 5.0 }) * b.g.vehicles).round().clamp(1.0, 5.0) as usize;
+        for i in 0..want {
+            let z = plan.zones.get(i % plan.zones.len()).copied().map_or((b.area.centre, 0.0), |(c, a, _)| (c, a));
+            let p = [z.0[0] + (z.1 + i as f32).sin() * 12.0, z.0[1] + (z.1 + i as f32).cos() * 12.0];
+            b.place_prefab(&prefab, p, z.1, 1.5, true, false, false);
+        }
+        return;
+    }
     let pool: &[&str] = match b.g.purpose {
         MilitaryPurpose::MotorPool => &[WRECK_T72, WRECK_BMP2, WRECK_BMP1, WRECK_BRDM, WRECK_URAL, WRECK_STRYKER, WRECK_MTVR, WRECK_TRUCK_GREEN],
         MilitaryPurpose::Checkpoint => &[WRECK_HMMWV, WRECK_UAZ, WRECK_URAL, WRECK_BMP2, WRECK_BRDM, WRECK_TRUCK_GREEN],
@@ -2446,6 +2789,14 @@ fn place_vehicles(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
 // ---------------------------------------------------------------- contextual props & woodland
 
 fn place_contextual_details(b: &mut MilBuilder<'_>, plan: &RoadPlan, rng: &mut StdRng) {
+    if let Some(prefab) = b.g.presets.resolved_details.clone() {
+        let blds = b.buildings.clone();
+        for bld in blds.iter().take(4) {
+            let p = [bld.foot.centre[0] + bld.yaw_rad.sin() * (bld.foot.half[1] + 5.0), bld.foot.centre[1] + bld.yaw_rad.cos() * (bld.foot.half[1] + 5.0)];
+            b.place_prefab(&prefab, p, bld.yaw_rad, 1.0, true, false, false);
+        }
+        return;
+    }
     // 1. Roadway lamp posts spaced organically along internal roads (one side alternating).
     let mut side = 1.0f32;
     for seg in plan.main_line.windows(2) {
@@ -2673,6 +3024,7 @@ fn finish(mut b: MilBuilder<'_>, g: &MilitaryGen) -> Result<Town> {
     b.out.others = b.forts_placed;
     b.out.pad_margin = DEFAULT_PAD_MARGIN;
     b.out.pad_falloff = DEFAULT_PAD_FALLOFF;
+    b.out.perimeter = b.poly;
     Ok(b.out)
 }
 
@@ -2806,5 +3158,61 @@ mod tests {
         .unwrap();
         assert_eq!(unknown.style, MilitaryStyle::Chernarus);
         assert_eq!(unknown.layout, MilitaryLayout::Auto);
+    }
+
+    #[test]
+    fn military_perimeter_walls_are_continuous_and_respect_spacing() {
+        let (_dir, db) = test_drive();
+        let make = |spacing: f32| {
+            let mut w = World::new(WorldMeta::new("MilTest", 256, 4.0), 20.0);
+            let mut g = MilitaryGen::preset(MilitaryStyle::Chernarus, MilitarySize::Outpost, MilitaryPurpose::Garrison);
+            g.seed = 7;
+            g.buildings = 2;
+            g.watchtowers = false;
+            g.fortifications = 0.0;
+            g.details = 0.0;
+            g.foliage = 0.0;
+            g.fence_spacing = spacing;
+            let area = Area::round([512.0, 512.0], 60.0);
+            let res = build(&mut w, &db, &[], &area, &g, &Job::default()).unwrap();
+            let walls = res.objects.iter().filter(|o| {
+                let p = w.objects.model_path(o);
+                p.contains("wall_indcnc_4") || p.contains("wall_indfnc_9")
+            }).count();
+            (walls, res.perimeter)
+        };
+        let (tight, perim) = make(0.0);
+        let (spaced, _) = make(4.0);
+        assert!(tight > 20, "expected continuous perimeter wall segments, got {tight}");
+        assert!(spaced < tight, "positive fence_spacing ({spaced}) should place fewer panels than 0.0 ({tight})");
+        assert!(perim.len() >= 4, "expected fitted perimeter polygon");
+    }
+
+    #[test]
+    fn military_large_custom_prefab_expands_perimeter() {
+        let (_dir, db) = test_drive();
+        let mut w = World::new(WorldMeta::new("MilTest", 256, 4.0), 20.0);
+        let mut g = MilitaryGen::preset(MilitaryStyle::Chernarus, MilitarySize::Outpost, MilitaryPurpose::Garrison);
+        g.radius = 45.0;
+        g.buildings = 2;
+        g.watchtowers = false;
+        g.foliage = 0.0;
+        let huge = Prefab {
+            id: 777,
+            name: "HugeHQ".into(),
+            folder: String::new(),
+            place: None,
+            front: Default::default(),
+            items: vec![
+                crate::library::PrefabItem { model: AIRFIELD_HQ.into(), x: -35.0, elevation: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, flags: 0 },
+                crate::library::PrefabItem { model: AIRFIELD_HQ.into(), x: 35.0, elevation: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, flags: 0 },
+            ],
+        };
+        g.presets.hq = Some(777);
+        g.presets.resolve_prefabs(&[huge], &[]);
+        let area = Area::round([512.0, 512.0], g.radius);
+        let res = build(&mut w, &db, &[], &area, &g, &Job::default()).unwrap();
+        let max_r = res.perimeter.iter().map(|p| (p[0] - 512.0).hypot(p[1] - 512.0)).fold(0.0f32, f32::max);
+        assert!(max_r > g.radius, "expected perimeter ({max_r:.1} m) to expand beyond radius ({:.1} m)", g.radius);
     }
 }
