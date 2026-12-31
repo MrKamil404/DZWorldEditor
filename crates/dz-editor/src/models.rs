@@ -2,7 +2,7 @@
 use crate::render::{MeshData, IMPOSTOR_SIZE};
 use dz_core::model_info::ModelDb;
 use forest_core::model3d;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -13,23 +13,50 @@ pub const LOD_FAR: u8 = 1;
 /// The LOD billboards of distant plants are drawn from.
 pub const LOD_BILLBOARD: u8 = 1;
 
+struct Prioritized<T> {
+    priority: u32,
+    seq: u64,
+    item: T,
+}
+
+impl<T> PartialEq for Prioritized<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.priority == other.priority && self.seq == other.seq
+    }
+}
+impl<T> Eq for Prioritized<T> {}
+impl<T> PartialOrd for Prioritized<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<T> Ord for Prioritized<T> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Min-heap: smaller priority (closer distance) and earlier seq come out first.
+        other.priority.cmp(&self.priority).then_with(|| other.seq.cmp(&self.seq))
+    }
+}
+
 struct Queue<T> {
-    items: Mutex<VecDeque<T>>,
+    items: Mutex<(BinaryHeap<Prioritized<T>>, u64)>,
     wake: Condvar,
 }
 impl<T> Queue<T> {
     fn new() -> Self {
-        Self { items: Mutex::new(VecDeque::new()), wake: Condvar::new() }
+        Self { items: Mutex::new((BinaryHeap::new(), 0)), wake: Condvar::new() }
     }
-    fn push(&self, v: T) {
-        self.items.lock().unwrap().push_back(v);
+    fn push(&self, priority: u32, v: T) {
+        let mut g = self.items.lock().unwrap();
+        let seq = g.1;
+        g.1 = g.1.wrapping_add(1);
+        g.0.push(Prioritized { priority, seq, item: v });
         self.wake.notify_one();
     }
     fn pop(&self) -> T {
         let mut g = self.items.lock().unwrap();
         loop {
-            if let Some(v) = g.pop_front() {
-                return v;
+            if let Some(p) = g.0.pop() {
+                return p.item;
             }
             g = self.wake.wait(g).unwrap();
         }
@@ -278,7 +305,7 @@ impl ModelLoader {
         let texture_limit = Arc::new(std::sync::atomic::AtomicU32::new(2048));
         let pick_built: Arc<Mutex<HashSet<u32>>> = Arc::new(Mutex::new(HashSet::new()));
         let cache = dayz_road_tool::mesh3d::Cache::default();
-        for _ in 0..std::thread::available_parallelism().map(|n| n.get().clamp(2, 6)).unwrap_or(3) {
+        for _ in 0..std::thread::available_parallelism().map(|n| n.get().clamp(2, 8)).unwrap_or(4) {
             let (q, tx, db, ctx, gens, cache, limit, pick_built) = (queue.clone(), tx.clone(), db.clone(), ctx.clone(), generation.clone(), cache.clone(), texture_limit.clone(), pick_built.clone());
             std::thread::spawn(move || loop {
                 let job = q.pop();
@@ -297,7 +324,8 @@ impl ModelLoader {
                     None => load(&db, &job.path, job.key, &cache, limit),
                 }
                 .map(|m| {
-                    let want_pick = m.key.1 == LOD_NEAR || !pick_built.lock().unwrap().contains(&m.key.0);
+                    // Build CPU picking meshes only for LOD_NEAR so distant LOD loads stay fast.
+                    let want_pick = m.key.1 == LOD_NEAR;
                     let pick = if want_pick {
                         let built = crate::viewport::build_pick_mesh(&m);
                         if built.is_some() {
@@ -327,16 +355,21 @@ impl ModelLoader {
         self.texture_limit.store(pixels.max(64), std::sync::atomic::Ordering::Relaxed);
     }
     pub fn request(&mut self, key: (u32, u8), path: &str) {
+        self.request_at(key, path, 0.0);
+    }
+    /// Requests a model prioritized by distance to the camera (smaller `dist` loads first).
+    pub fn request_at(&mut self, key: (u32, u8), path: &str, dist: f32) {
         if self.state.insert(key) {
             self.pending += 1;
-            self.queue.push(Job { key, path: path.to_string(), generation: self.generation.load(std::sync::atomic::Ordering::Relaxed), mesh: None, textures: Vec::new(), materials: Vec::new(), lies: Lies::OnGround });
+            let prio = if dist.is_finite() { dist.max(0.0).min(100_000.0) as u32 } else { 100_000 };
+            self.queue.push(prio, Job { key, path: path.to_string(), generation: self.generation.load(std::sync::atomic::Ordering::Relaxed), mesh: None, textures: Vec::new(), materials: Vec::new(), lies: Lies::OnGround });
         }
     }
     /// Asks for a model made in memory, such as a piece of a generated road.
     pub fn request_mesh(&mut self, key: (u32, u8), mesh: Arc<dayz_road_tool::mesh3d::ModelMesh>, textures: Vec<(String, Arc<dz_core::road_net::junction::Image>)>, materials: Vec<(String, String)>, lies: Lies) {
         if self.state.insert(key) {
             self.pending += 1;
-            self.queue.push(Job { key, path: String::new(), generation: self.generation.load(std::sync::atomic::Ordering::Relaxed), mesh: Some(mesh), textures, materials, lies });
+            self.queue.push(0, Job { key, path: String::new(), generation: self.generation.load(std::sync::atomic::Ordering::Relaxed), mesh: Some(mesh), textures, materials, lies });
         }
     }
     /// Lets a model let go of by the renderer be asked for again.
@@ -347,8 +380,16 @@ impl ModelLoader {
     pub fn forget_pick(&mut self, model_id: u32) {
         self.pick_built.lock().unwrap().remove(&model_id);
     }
-    pub fn poll(&mut self, mut f: impl FnMut(MeshData, Option<Arc<crate::viewport::PickMesh>>)) {
+    #[allow(dead_code)]
+    pub fn poll(&mut self, f: impl FnMut(MeshData, Option<Arc<crate::viewport::PickMesh>>)) {
+        let _ = self.poll_budget(usize::MAX, f32::MAX, f);
+    }
+    /// Uploads up to `max_uploads` completed models or `max_ms` milliseconds per frame (at least 1).
+    /// Returns `true` if the budget was hit so the caller requests another frame.
+    pub fn poll_budget(&mut self, max_uploads: usize, max_ms: f32, mut f: impl FnMut(MeshData, Option<Arc<crate::viewport::PickMesh>>)) -> bool {
         let current = self.generation.load(std::sync::atomic::Ordering::Relaxed);
+        let start = std::time::Instant::now();
+        let mut uploaded = 0usize;
         while let Ok((generation, loaded, _)) = self.done.try_recv() {
             if generation != current {
                 continue;
@@ -358,8 +399,13 @@ impl ModelLoader {
                 // A model with fewer LODs answers with the last one it has.
                 self.state.insert(m.key);
                 f(m, pick);
+                uploaded += 1;
+                if uploaded >= max_uploads || start.elapsed().as_secs_f32() * 1000.0 >= max_ms {
+                    return true;
+                }
             }
         }
+        false
     }
     pub fn pending(&self) -> usize {
         self.pending
@@ -562,7 +608,7 @@ impl ThumbPeek {
             return Some(*id);
         }
         if self.asked.lock().unwrap().insert(model.to_string()) {
-            self.queue.push((model.to_string(), self.generation.load(std::sync::atomic::Ordering::Relaxed)));
+            self.queue.push(0, (model.to_string(), self.generation.load(std::sync::atomic::Ordering::Relaxed)));
         }
         None
     }
@@ -729,7 +775,7 @@ impl Thumbnails {
     pub fn get(&mut self, model: &str) -> Option<&eframe::egui::TextureHandle> {
         if !self.cache.contains_key(model) {
             self.cache.insert(model.to_string(), None);
-            self.queue.push((model.to_string(), self.generation.load(std::sync::atomic::Ordering::Relaxed)));
+            self.queue.push(0, (model.to_string(), self.generation.load(std::sync::atomic::Ordering::Relaxed)));
         }
         self.cache.get(model).and_then(|t| t.as_ref())
     }

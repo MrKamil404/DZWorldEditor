@@ -2313,13 +2313,16 @@ impl App {
         // Models arriving from the workers.
         {
             let (renderer, fits, picks) = (self.renderer.clone(), &mut self.impostor_fits, &mut self.pick_meshes);
-            self.loader.poll(|m, pick| {
+            let more = self.loader.poll_budget(8, 3.0, |m, pick| {
                 crate::viewport::remember_pick_mesh(picks, m.key, pick);
                 if m.impostor.is_some() {
                     fits.insert(m.key.0, m.impostor_fit);
                 }
                 renderer.lock().unwrap().add_mesh(m);
             });
+            if more {
+                self.ctx.request_repaint();
+            }
         }
         self.thumbs.poll(&self.ctx.clone());
         self.updater.tick(&self.ctx.clone());

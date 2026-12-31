@@ -69,6 +69,7 @@ impl Horizon {
         if dh == 0.0 && dv == 0.0 { 0.0 } else { 2.0 }
     }
 
+    #[cfg(test)]
     fn fill(&mut self, height: &Heightmap, s: usize) {
         if self.done[s] {
             return;
@@ -97,7 +98,69 @@ impl Horizon {
         self.hides_with_margin(height, x, z, top, radius, 0.0)
     }
 
+    /// Fills all undone sectors inside the horizontal view cone in parallel using `rayon`,
+    /// so subsequent occlusion checks can run read-only across all cores.
+    pub fn precompute_frustum(&mut self, height: &Heightmap, forward: [f32; 3], half_fov_rad: f32) {
+        use rayon::prelude::*;
+        let all = forward[1].abs() > 0.72 || half_fov_rad >= std::f32::consts::PI - 0.1;
+        let centre = forward[2].atan2(forward[0]);
+        let spread = half_fov_rad + 0.25;
+        let (eye, step, steps) = (self.eye, self.step, self.steps);
+        self.slope
+            .par_chunks_mut(steps)
+            .zip(self.done.par_iter_mut())
+            .enumerate()
+            .for_each(|(s, (row, done))| {
+                if *done {
+                    return;
+                }
+                let a = s as f32 / SECTORS as f32 * std::f32::consts::TAU;
+                if !all {
+                    let mut diff = (a - centre).rem_euclid(std::f32::consts::TAU);
+                    if diff > std::f32::consts::PI {
+                        diff -= std::f32::consts::TAU;
+                    }
+                    if diff.abs() > spread {
+                        return;
+                    }
+                }
+                let (dx, dz) = (a.cos(), a.sin());
+                let mut best = f32::NEG_INFINITY;
+                for (k, cell) in row.iter_mut().enumerate() {
+                    let d = (k + 1) as f32 * step;
+                    let h = height.sample(eye[0] + dx * d, eye[2] + dz * d);
+                    best = best.max((h - eye[1]) / d);
+                    *cell = best;
+                }
+                *done = true;
+            });
+    }
+
+    /// Lock-free read-only terrain occlusion test for use inside `rayon::par_iter()`.
+    /// Returns `false` conservatively if any spanned sector has not been precomputed.
+    pub fn hides_readonly(&self, x: f32, z: f32, top: f32, radius: f32, extra_margin: f32) -> bool {
+        let (dx, dz) = (x - self.eye[0], z - self.eye[2]);
+        let d = (dx * dx + dz * dz).sqrt();
+        let near = d - radius;
+        let k = (near / self.step).floor() as isize - 1;
+        if k < 1 {
+            return false;
+        }
+        let k = (k as usize).min(self.steps - 1);
+        let top = top + TOP_MARGIN + extra_margin + d * DISTANT_MARGIN;
+        let rise = (top - self.eye[1]) / near.max(0.1);
+        let centre = dz.atan2(dx);
+        let half = (radius / d.max(0.1)).min(1.0).asin() + std::f32::consts::TAU / SECTORS as f32;
+        let (a, b) = (self.sector(centre - half), self.sector(centre + half));
+        let span = if b >= a { b - a } else { b + SECTORS - a };
+        (0..=span).all(|i| {
+            let s = (a + i) % SECTORS;
+            self.done[s] && self.slope[s * self.steps + k] > rise
+        })
+    }
+
     /// Same as [`Self::hides`], adding `extra_margin` metres to `top` for conservative reuse.
+    #[cfg(test)]
     pub fn hides_with_margin(&mut self, height: &Heightmap, x: f32, z: f32, top: f32, radius: f32, extra_margin: f32) -> bool {
         let (dx, dz) = (x - self.eye[0], z - self.eye[2]);
         let d = (dx * dx + dz * dz).sqrt();
