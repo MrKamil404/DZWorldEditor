@@ -140,13 +140,13 @@ pub fn sites(land: &Survey, cfg: &Airfields, job: &Job) -> Result<Vec<AirfieldSi
     let margin = 60.0f32.min(size_m * 0.05);
     let step = (size_m / 44.0).clamp(80.0, 220.0);
     let n = (size_m / step) as usize;
-    let (rside, barred) = land.keep_out.raster(size_m);
+    let (rside, barred) = land.keep_out.raster_with_cell(size_m, 4.0);
     let free = |p: P| {
         if p[0] < 60.0 || p[1] < 60.0 || p[0] > size_m - 60.0 || p[1] > size_m - 60.0 {
             return false;
         }
-        let i = ((p[0] / 2.0).round().max(0.0) as usize).min(rside - 1);
-        let j = ((p[1] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        let i = ((p[0] / 4.0).round().max(0.0) as usize).min(rside - 1);
+        let j = ((p[1] / 4.0).round().max(0.0) as usize).min(rside - 1);
         !barred[j * rside + i]
     };
 

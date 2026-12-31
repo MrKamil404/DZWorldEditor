@@ -798,7 +798,7 @@ pub fn resize_terrain_data(
 /// Applies all enabled modifiers in order: terrain stamps first, then general modifiers and pond
 /// banks (which never raise ground inside another pond), then pond basins carved last so adjacent
 /// ponds never bury each other.
-fn apply_all_modifiers(height: &mut Heightmap, base: &Heightmap, modifiers: &[TerrainModifier], area: Rect) {
+pub fn apply_all_modifiers(height: &mut Heightmap, base: &Heightmap, modifiers: &[TerrainModifier], area: Rect) {
     let forms = modifiers.iter().filter(|m| m.enabled && m.is_form());
     let rest = modifiers.iter().filter(|m| m.enabled && !m.is_form());
     let mut ponds: Vec<&TerrainModifier> = Vec::new();

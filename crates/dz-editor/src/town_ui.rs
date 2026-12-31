@@ -136,6 +136,261 @@ pub(super) fn run(app: &mut App, id: u64) {
     });
 }
 
+/// Builds multiple independent settlements in parallel inside a single background task,
+/// deferring `height_changed` and `upload_mask` to a single combined GPU update at the end.
+/// Overlapping towns are left in `app.gen_queue` to run safely after the first wave.
+pub(super) fn run_batch(app: &mut App, ids: Vec<u64>) {
+    if ids.len() <= 1 {
+        if let Some(id) = ids.into_iter().next() {
+            run(app, id);
+        }
+        return;
+    }
+    if app.road_catalog.is_empty() {
+        app.warn(t("The streets need the game's road models from the work drive"));
+        return;
+    }
+    let mut ready_ids = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !take_kits(app, id) {
+            app.warn(t("The kit chosen for the bridges could not be loaded"));
+            continue;
+        }
+        if let Some(GeneratorKind::Town(g)) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) {
+            g.take_newer_prefabs(&app.library.prefabs);
+        }
+        ready_ids.push(id);
+    }
+    let Some(doc) = &app.doc else { return };
+    let w = &doc.world;
+    let ground_locked = app.ground_locked();
+    let mut wave: Vec<(u64, String, town::TownGen, town::Area)> = Vec::new();
+    let mut deferred: Vec<u64> = Vec::new();
+    for id in ready_ids {
+        let Some(inst) = w.generators.iter().find(|g| g.id == id) else { continue };
+        let GeneratorKind::Town(g) = &inst.kind else { continue };
+        let mut g = (**g).clone();
+        let Some(area) = area_of(w, &inst.target, &g) else { continue };
+        if ground_locked {
+            (g.ground.flatten, g.ground.paint, g.streets.grade) = (false, false, false);
+        }
+        let overlaps = wave.iter().any(|(_, _, _, other)| {
+            let d = (other.centre[0] - area.centre[0]).hypot(other.centre[1] - area.centre[1]);
+            d < other.radius + area.radius + 80.0
+        });
+        if overlaps {
+            deferred.push(id);
+        } else {
+            wave.push((id, inst.name.clone(), g, area));
+        }
+    }
+    if wave.is_empty() {
+        deferred.into_iter().for_each(|id| app.queue_generator(id));
+        return;
+    }
+    if wave.len() == 1 {
+        let id = wave[0].0;
+        deferred.into_iter().for_each(|d| app.queue_generator(d));
+        return run(app, id);
+    }
+
+    // Prepare lightweight shared snapshot once on the UI thread.
+    struct TownPrep {
+        id: u64,
+        label: String,
+        g: town::TownGen,
+        area: town::Area,
+        own_mods: Vec<u64>,
+        old_routes: Vec<u64>,
+        old_net_roads: Vec<u64>,
+        mask_mod: Option<u32>,
+        near: Vec<Obj>,
+    }
+    let waters = |g: &&GeneratorInstance| !g.courses.is_empty() || !g.ponds.is_empty();
+    let known_water: std::collections::HashSet<u32> = w
+        .generators
+        .iter()
+        .filter(waters)
+        .flat_map(|g| g.objects.iter().copied())
+        .filter(|i| w.objects.get(*i).is_some_and(|o| dz_core::objects::is_water_model(w.objects.model_path(o))))
+        .collect();
+    let water_gens: Vec<GeneratorInstance> = w
+        .generators
+        .iter()
+        .filter(waters)
+        .map(|g| GeneratorInstance { objects: Vec::new(), removed: Vec::new(), ..g.clone() })
+        .collect();
+
+    let mut base = w.lite();
+    base.routes = w.routes.clone();
+    base.road_net = w.road_net.clone();
+    base.road_cache = w.road_cache.clone();
+    base.generators = water_gens;
+    let base_mods = w.modifiers.clone();
+    let base_mask_mods = w.mask_mods.clone();
+    let has_any_own_mods = wave.iter().any(|(id, _, _, _)| !dz_core::owned::own_modifiers(w, *id).is_empty());
+    let has_any_mask_mod = wave.iter().any(|(id, _, _, _)| w.generators.iter().find(|g| g.id == *id).and_then(|g| g.mask_modifier).is_some());
+    let base_height = has_any_own_mods.then(|| w.base.clone());
+    let base_road_beds = has_any_own_mods.then(|| w.road_beds.clone());
+    let base_mask_mods = has_any_mask_mod.then_some(base_mask_mods);
+    let base_mods = has_any_own_mods.then_some(base_mods);
+    let base = std::sync::Arc::new(base);
+
+    let preps: Vec<TownPrep> = wave
+        .into_iter()
+        .map(|(id, label, g, area)| {
+            let old = dz_core::owned::own(w, id);
+            let mine: std::collections::HashSet<u32> = old.objects.iter().copied().collect();
+            let r = area.radius + 80.0;
+            let mut near = Vec::new();
+            w.objects.for_each_in(area.centre[0] - r, area.centre[1] - r, area.centre[0] + r, area.centre[1] + r, |i, o| {
+                if !mine.contains(&i) && !known_water.contains(&i) {
+                    near.push(*o);
+                }
+            });
+            let mask_mod = w.generators.iter().find(|x| x.id == id).and_then(|x| x.mask_modifier);
+            let own_mods = dz_core::owned::own_modifiers(w, id);
+            TownPrep { id, label, g, area, own_mods, old_routes: old.routes, old_net_roads: old.net_roads, mask_mod, near }
+        })
+        .collect();
+
+    let (db, catalog) = (app.db.clone(), app.road_catalog.clone());
+    let start = doc.history.revision;
+    let total = preps.len();
+    let title = t(dz_core::planner::Step::Buildings.name());
+
+    app.spawn(title.clone(), move |job| {
+        use rayon::prelude::*;
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        // Bound chunk concurrency to keep peak RAM reasonable on large maps.
+        let chunk_size = rayon::current_num_threads().clamp(2, 8);
+        let mut results = Vec::with_capacity(total);
+        for chunk in preps.chunks(chunk_size) {
+            job.check()?;
+            let part: Vec<anyhow::Result<_>> = chunk
+                .par_iter()
+                .map(|prep| {
+                    job.check()?;
+                    let mut copy = (*base).clone();
+                    if !prep.own_mods.is_empty() {
+                        if let (Some(bh), Some(bm), Some(beds)) = (&base_height, &base_mods, &base_road_beds) {
+                            let mut h = bh.clone();
+                            let full = h.full_rect();
+                            let left: Vec<_> = bm.iter().filter(|m| !prep.own_mods.contains(&m.id)).cloned().collect();
+                            dz_core::world::apply_all_modifiers(&mut h, bh, &left, full);
+                            dz_core::road_net::bed::apply(&mut h, beds, full);
+                            copy.height = h;
+                        }
+                    }
+                    if let (Some(m), Some(mm)) = (prep.mask_mod, &base_mask_mods) {
+                        copy.mask_mods = mm.clone();
+                        copy.mask_remove(m);
+                        copy.mask_mods = Default::default();
+                    }
+                    if !prep.old_routes.is_empty() {
+                        copy.routes.retain(|r| !prep.old_routes.contains(&r.id));
+                    }
+                    for &e in &prep.old_net_roads {
+                        copy.road_net.remove_edge(e);
+                    }
+                    let count = prep.near.len();
+                    copy.objects.insert_many(prep.near.clone(), count);
+                    let mut made = town::build(&mut copy, &db, &catalog, &prep.area, &prep.g, job)?;
+                    let models = model_list(&copy);
+                    prewarm_models(&db, &models);
+                    let paint: Vec<(u8, &[Vec<[f32; 2]>])> = made.paint.iter().map(|p| (p.layer, p.polygons.as_slice())).collect();
+                    let mut tiles = dz_core::landscape::polygon_tiles(&copy, &paint);
+                    town::KeptSurfaces::of(&copy, &prep.g).unpaint(&copy, &mut tiles);
+                    let dropped = dz_core::maskmod::keep_tile_limit(&copy, &mut tiles);
+                    made.paint.clear();
+                    let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    job.stage(format!("Building settlements ({n}/{total})"));
+                    job.set_progress(n as f32 / total as f32);
+                    Ok((prep.id, prep.label.clone(), made, models, tiles, dropped))
+                })
+                .collect();
+            for r in part {
+                results.push(r?);
+            }
+        }
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = a.doc.as_ref() else { return };
+            let same = d.history.revision == start;
+            let mut height_union: Option<dz_core::terrain::Rect> = None;
+            let mut mask_union: Option<dz_core::terrain::Rect> = None;
+            let mut total_homes = 0usize;
+            let mut total_others = 0usize;
+            let mut total_streets = 0usize;
+            let mut total_bridges = 0usize;
+            let mut built = 0usize;
+            let mut pushed_groups = 0usize;
+
+            for (id, label, made, models, tiles, dropped) in results {
+                let Some(d) = a.doc.as_mut() else { return };
+                if !d.world.generators.iter().any(|g| g.id == id) { continue; }
+                total_homes += made.homes;
+                total_others += made.others;
+                total_streets += made.roads.len();
+                total_bridges += made.bridges;
+                built += 1;
+                let put = town::put(&mut d.world, &db, id, made, &models);
+                d.history.push(label.clone(), Change::Group(put.changes));
+                d.dirty.objects = true;
+                pushed_groups += 1;
+                if let Some(r) = put.area {
+                    height_union = Some(height_union.map_or(r, |u| u.union(r)));
+                }
+                let earlier = d.world.generators.iter().find(|g| g.id == id).and_then(|g| g.mask_modifier);
+                if tiles.is_empty() {
+                    if let Some(m) = earlier {
+                        let before = d.world.mask_mods.modifiers.clone();
+                        let touched = d.world.mask_remove(m);
+                        d.history.push(label.clone(), Change::MaskMods(before));
+                        pushed_groups += 1;
+                        if let Some(r) = touched {
+                            mask_union = Some(mask_union.map_or(r, |u| u.union(r)));
+                        }
+                    }
+                } else if let Some((_, touched)) = crate::maskmods::store_checked_deferred(
+                    a,
+                    Some(id),
+                    dz_core::maskmod::MaskKind::Paint,
+                    label.clone(),
+                    tiles,
+                    same.then_some(dropped),
+                ) {
+                    pushed_groups += 1;
+                    if let Some(r) = touched {
+                        mask_union = Some(mask_union.map_or(r, |u| u.union(r)));
+                    }
+                }
+            }
+            if let Some(d) = a.doc.as_mut() {
+                if pushed_groups > 1 {
+                    d.history.group_last(pushed_groups, title.clone());
+                }
+                a.selection.retain(|i| d.world.objects.get(*i).is_some());
+            }
+            a.selection_rev += 1;
+            (a.line.selected_route, a.line.selected_point) = (None, None);
+            if let Some(d) = &a.doc {
+                if a.net.selected_edge.is_some_and(|e| d.world.road_net.edge(e).is_none()) {
+                    a.net.selected_edge = None;
+                    a.net.mark(None);
+                }
+            }
+            if let Some(r) = height_union { a.height_changed(r); }
+            if let Some(r) = mask_union { a.mask_recomposed(r); }
+            if total_bridges > 0 {
+                a.info(tf("{0}: {1} homes, {2} other buildings, {3} streets, {4} bridges", &[&format!("{built} settlements"), &total_homes.to_string(), &total_others.to_string(), &total_streets.to_string(), &total_bridges.to_string()]));
+            } else {
+                a.info(tf("{0}: {1} homes, {2} other buildings, {3} streets", &[&format!("{built} settlements"), &total_homes.to_string(), &total_others.to_string(), &total_streets.to_string()]));
+            }
+            deferred.into_iter().for_each(|id| a.queue_generator(id));
+        }) as Finish)
+    });
+}
+
 // ---------------------------------------------------------------- settings
 
 /// A share shown in percent.

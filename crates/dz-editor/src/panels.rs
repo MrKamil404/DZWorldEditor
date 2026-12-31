@@ -3471,23 +3471,25 @@ pub(crate) fn town_sign_settings(app: &mut App, ui: &mut egui::Ui) {
     let own = dz_core::road_net::kit::name_in(&s.style).map(str::to_string);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let btn_w = if own.is_some() { 104.0 } else { 58.0 };
-        let combo_w = (ui.available_width() - btn_w - 4.0).max(80.0);
-        egui::ComboBox::from_id_salt("town sign style").width(combo_w).selected_text(crate::sign_ui::style_name(app, &s.style)).show_ui(ui, |ui| {
-            for (id, name) in dz_core::town_signs::styles() { ui.selectable_value(&mut s.style, id.to_string(), t(name)); }
-            let own_list: Vec<String> = crate::kits_ui::kinds(app, "sign").into_iter().filter(|k| dz_core::road_net::kit::name_in(k).is_some()).collect();
-            if !own_list.is_empty() { ui.separator(); }
-            for k in own_list { let name = crate::kits_ui::kind_name(app, &k); ui.selectable_value(&mut s.style, k, name); }
-        }).response.on_hover_text(t("By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus."));
-        if own.is_some() && ui.add(egui::Button::new(t("Edit")).min_size(vec2(42.0, 22.0))).clicked() {
-            crate::sign_ui::open_window(app, own.as_deref(), "");
-        }
-        if ui.add(egui::Button::new(icons::with(icons::PLUS, &t("New..."))).min_size(vec2(58.0, 22.0)))
-            .on_hover_text(t("Makes a style of your own, starting from the chosen one. It is kept in the library as a kit and can be shared."))
-            .clicked()
-        {
-            crate::sign_ui::open_window(app, None, &s.style);
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui.add(egui::Button::new(icons::with(icons::PLUS, &t("New..."))).min_size(vec2(0.0, 22.0)))
+                .on_hover_text(t("Makes a style of your own, starting from the chosen one. It is kept in the library as a kit and can be shared."))
+                .clicked()
+            {
+                crate::sign_ui::open_window(app, None, &s.style);
+            }
+            if own.is_some() && ui.add(egui::Button::new(t("Edit")).min_size(vec2(0.0, 22.0))).clicked() {
+                crate::sign_ui::open_window(app, own.as_deref(), "");
+            }
+            let combo_w = (ui.available_width() - 4.0).max(80.0);
+            egui::ComboBox::from_id_salt("town sign style").width(combo_w).selected_text(crate::sign_ui::style_name(app, &s.style)).show_ui(ui, |ui| {
+                for (id, name) in dz_core::town_signs::styles() { ui.selectable_value(&mut s.style, id.to_string(), t(name)); }
+                let own_list: Vec<String> = crate::kits_ui::kinds(app, "sign").into_iter().filter(|k| dz_core::road_net::kit::name_in(k).is_some()).collect();
+                if !own_list.is_empty() { ui.separator(); }
+                for k in own_list { let name = crate::kits_ui::kind_name(app, &k); ui.selectable_value(&mut s.style, k, name); }
+            }).response.on_hover_text(t("By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus."));
+        });
     });
     ui.add_space(2.0);
     egui::Frame::new()
@@ -3503,10 +3505,11 @@ pub(crate) fn town_sign_settings(app: &mut App, ui: &mut egui::Ui) {
                     (&mut s.local, t("Local places"), "NameLocal"),
                 ].into_iter().enumerate() {
                     let on = *val;
+                    let w = (cols[idx].available_width() - 2.0).max(40.0);
                     let btn = egui::Button::new(RichText::new(label).size(11.0).color(if on { pal.text_bright } else { pal.text_dim }))
                         .fill(if on { pal.toggle_on } else { Color32::TRANSPARENT })
                         .stroke(egui::Stroke::NONE)
-                        .min_size(vec2(cols[idx].available_width(), 22.0));
+                        .min_size(vec2(w, 22.0));
                     if cols[idx].add(btn).on_hover_text(tip).clicked() {
                         *val = !*val;
                     }

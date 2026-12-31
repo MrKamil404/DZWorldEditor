@@ -112,6 +112,7 @@ pub fn find(w: &World, req: &RouteRequest, water: &InlandWater, job: &Job) -> Re
     let keep: Vec<usize> = path.fixed.iter().copied().collect();
     let new = |k: usize| keep.binary_search(&k).unwrap_or(0);
     path.bridges = path.bridges.iter().map(|b| [new(b[0]), new(b[1])]).collect();
+    path.tunnels = path.tunnels.iter().map(|t| [new(t[0]), new(t[1])]).collect();
     path.points = keep.iter().map(|k| path.points[*k]).collect();
     path.fixed = (0..path.points.len()).collect();
     Ok(path)

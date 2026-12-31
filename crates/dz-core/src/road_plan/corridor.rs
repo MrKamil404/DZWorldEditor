@@ -136,8 +136,34 @@ impl Grid {
                 }
             }
             let b = area.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-            for k in (to(b[1])..=to(b[3])).flat_map(|j| (to(b[0])..=to(b[2])).map(move |i| j * side + i)) {
-                read[k].1 |= { let p = at(k); crate::shapes::point_in_polygon(&area, p[0], p[1]) };
+            let (j0, j1) = (to(b[1]), to(b[3]));
+            let n = area.len();
+            let mut xs: Vec<f32> = Vec::new();
+            for j in j0..=j1 {
+                let z = (j as f32 + 0.5) * cell;
+                xs.clear();
+                let mut prev = area[n - 1];
+                for &cur in &area {
+                    let (az, bz) = (prev[1], cur[1]);
+                    if (az > z) != (bz > z) {
+                        let t = (z - az) / (bz - az);
+                        xs.push(prev[0] + (cur[0] - prev[0]) * t);
+                    }
+                    prev = cur;
+                }
+                if xs.len() < 2 {
+                    continue;
+                }
+                xs.sort_unstable_by(|a, b| a.total_cmp(b));
+                for pair in xs.chunks_exact(2) {
+                    let i0 = ((pair[0] / cell - 0.5).ceil().max(0.0) as usize).min(side - 1);
+                    let i1 = ((pair[1] / cell - 0.5).floor().max(0.0) as usize).min(side - 1);
+                    if i0 <= i1 && pair[1] >= 0.0 {
+                        for i in i0..=i1 {
+                            read[j * side + i].1 = true;
+                        }
+                    }
+                }
             }
         }
         let high: Vec<f32> = read.iter().map(|r| r.0).collect();

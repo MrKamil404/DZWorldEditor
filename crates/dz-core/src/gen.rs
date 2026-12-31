@@ -783,47 +783,159 @@ pub struct KeepOut {
 impl KeepOut {
     /// Marks what is off limits on a 2 m grid.
     pub(crate) fn raster(&self, size: f32) -> (usize, Vec<bool>) {
-        const CELL: f32 = 2.0;
-        let side = (size / CELL).ceil() as usize + 1;
+        self.raster_with_cell(size, 2.0)
+    }
+
+    /// Marks what is off limits on a `cell`-metre grid using parallel row bands and scanline polygon fill.
+    pub(crate) fn raster_with_cell(&self, size: f32, cell: f32) -> (usize, Vec<bool>) {
+        let cell = cell.max(0.5);
+        let side = (size / cell).ceil() as usize + 1;
         let mut grid = vec![false; side * side];
-        let mut fill = |x0: f32, z0: f32, x1: f32, z1: f32, test: &dyn Fn(f32, f32) -> bool| {
-            let span = |a: f32, b: f32| (((a / CELL).floor().max(0.0)) as usize, ((b / CELL).ceil().max(0.0) as usize).min(side - 1));
-            let (i0, i1) = span(x0, x1);
-            let (j0, j1) = span(z0, z1);
-            for j in j0..=j1 {
-                for i in i0..=i1 {
-                    if test(i as f32 * CELL, j as f32 * CELL) {
-                        grid[j * side + i] = true;
-                    }
-                }
-            }
+        let inv_cell = 1.0 / cell;
+        let span = |a: f32, b: f32| -> (usize, usize) {
+            let lo = (a * inv_cell).floor().max(0.0) as usize;
+            let hi = ((b * inv_cell).ceil().max(0.0) as usize).min(side - 1);
+            (lo, hi)
         };
-        // A road is about 4 m to each side of its line before the margin starts.
+
+        // Precompute road segments: (j0, j1, i0, i1, ax, az, dx, dz, inv_l2).
         let reach = self.road_margin + 4.0;
+        let reach_sq = reach * reach;
+        let mut segs: Vec<(usize, usize, usize, usize, f32, f32, f32, f32, f32)> = Vec::new();
         for line in &self.roads {
             for s in line.windows(2) {
                 let (a, b) = (s[0], s[1]);
                 let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
                 let l2 = (dx * dx + dz * dz).max(1e-4);
-                fill(a[0].min(b[0]) - reach, a[1].min(b[1]) - reach, a[0].max(b[0]) + reach, a[1].max(b[1]) + reach, &|x, z| {
-                    let t = (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0);
-                    (a[0] + dx * t - x).powi(2) + (a[1] + dz * t - z).powi(2) <= reach * reach
-                });
+                let (i0, i1) = span(a[0].min(b[0]) - reach, a[0].max(b[0]) + reach);
+                let (j0, j1) = span(a[1].min(b[1]) - reach, a[1].max(b[1]) + reach);
+                if i0 <= i1 && j0 <= j1 {
+                    segs.push((j0, j1, i0, i1, a[0], a[1], dx, dz, 1.0 / l2));
+                }
             }
         }
+
+        // Precompute polygon bounds: (j0, j1, ring).
+        let mut polys: Vec<(usize, usize, &[[f32; 2]])> = Vec::new();
         for ring in self.areas.iter().filter(|r| r.len() > 2) {
-            let b = ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-            fill(b[0], b[1], b[2], b[3], &|x, z| crate::shapes::point_in_polygon(ring, x, z));
+            let b = ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+                [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+            });
+            let (j0, j1) = span(b[1], b[3]);
+            if j0 <= j1 {
+                polys.push((j0, j1, ring.as_slice()));
+            }
         }
+
+        // Precompute oriented building boxes: (j0, j1, i0, i1, bx, bz, s, c, hx, hz).
+        let mut obbs: Vec<(usize, usize, usize, usize, f32, f32, f32, f32, f32, f32)> = Vec::with_capacity(self.buildings.len());
         for b in &self.buildings {
             let (hx, hz) = (b[3] + self.building_margin, b[4] + self.building_margin);
             let r = (hx * hx + hz * hz).sqrt();
             let (s, c) = b[2].to_radians().sin_cos();
-            fill(b[0] - r, b[1] - r, b[0] + r, b[1] + r, &|x, z| {
-                let (dx, dz) = (x - b[0], z - b[1]);
-                (dx * c - dz * s).abs() <= hx && (dx * s + dz * c).abs() <= hz
-            });
+            let (i0, i1) = span(b[0] - r, b[0] + r);
+            let (j0, j1) = span(b[1] - r, b[1] + r);
+            if i0 <= i1 && j0 <= j1 {
+                obbs.push((j0, j1, i0, i1, b[0], b[1], s, c, hx, hz));
+            }
         }
+
+        const BAND: usize = 64;
+        grid.par_chunks_mut(BAND * side).enumerate().for_each(|(bi, chunk)| {
+            let row_start = bi * BAND;
+            let row_end = (row_start + chunk.len() / side).min(side);
+            if row_start >= row_end {
+                return;
+            }
+            let r_last = row_end - 1;
+            let mut xs: Vec<f32> = Vec::new();
+
+            for &(j0, j1, i0, i1, ax, az, dx, dz, inv_l2) in &segs {
+                if j1 < row_start || j0 > r_last {
+                    continue;
+                }
+                let ys = j0.max(row_start);
+                let ye = j1.min(r_last);
+                for j in ys..=ye {
+                    let z = j as f32 * cell;
+                    let row = &mut chunk[(j - row_start) * side..(j - row_start + 1) * side];
+                    let dz_a = z - az;
+                    let cz = dz * dz_a;
+                    for i in i0..=i1 {
+                        if row[i] {
+                            continue;
+                        }
+                        let x = i as f32 * cell;
+                        let dx_a = x - ax;
+                        let t = ((dx_a * dx + cz) * inv_l2).clamp(0.0, 1.0);
+                        let px = ax + dx * t - x;
+                        let pz = az + dz * t - z;
+                        if px * px + pz * pz <= reach_sq {
+                            row[i] = true;
+                        }
+                    }
+                }
+            }
+
+            for &(j0, j1, ring) in &polys {
+                if j1 < row_start || j0 > r_last {
+                    continue;
+                }
+                let ys = j0.max(row_start);
+                let ye = j1.min(r_last);
+                let n = ring.len();
+                for j in ys..=ye {
+                    let z = j as f32 * cell;
+                    xs.clear();
+                    let mut prev = ring[n - 1];
+                    for &cur in ring {
+                        let (az, bz) = (prev[1], cur[1]);
+                        if (az > z) != (bz > z) {
+                            let t = (z - az) / (bz - az);
+                            xs.push(prev[0] + (cur[0] - prev[0]) * t);
+                        }
+                        prev = cur;
+                    }
+                    if xs.len() < 2 {
+                        continue;
+                    }
+                    xs.sort_unstable_by(|a, b| a.total_cmp(b));
+                    let row = &mut chunk[(j - row_start) * side..(j - row_start + 1) * side];
+                    for pair in xs.chunks_exact(2) {
+                        let x_lo = pair[0];
+                        let x_hi = pair[1];
+                        let i0 = (x_lo * inv_cell).ceil().max(0.0) as usize;
+                        let i1 = ((x_hi * inv_cell).floor().max(0.0) as usize).min(side - 1);
+                        if i0 <= i1 && x_hi >= 0.0 && i0 < side {
+                            row[i0..=i1].fill(true);
+                        }
+                    }
+                }
+            }
+
+            for &(j0, j1, i0, i1, bx, bz, s, c, hx, hz) in &obbs {
+                if j1 < row_start || j0 > r_last {
+                    continue;
+                }
+                let ys = j0.max(row_start);
+                let ye = j1.min(r_last);
+                for j in ys..=ye {
+                    let dz = j as f32 * cell - bz;
+                    let dz_s = dz * s;
+                    let dz_c = dz * c;
+                    let row = &mut chunk[(j - row_start) * side..(j - row_start + 1) * side];
+                    for i in i0..=i1 {
+                        if row[i] {
+                            continue;
+                        }
+                        let dx = i as f32 * cell - bx;
+                        if (dx * c - dz_s).abs() <= hx && (dx * s + dz_c).abs() <= hz {
+                            row[i] = true;
+                        }
+                    }
+                }
+            }
+        });
         (side, grid)
     }
 }
@@ -935,19 +1047,95 @@ fn forest_passes(w: &mut World, assets: &AssetIndex, req: ForestRequest, shapes:
 }
 
 /// What is at least `gap` metres from everything already planted.
+/// Reusable 2D spatial hash grid for fast clearance checks.
+pub(crate) struct SpatialGrid {
+    gap: f32,
+    gap_sq: f32,
+    inv_gap: f32,
+    cells: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>>,
+}
+
+impl SpatialGrid {
+    pub(crate) fn new(gap: f32) -> Self {
+        let gap = gap.max(0.0);
+        let inv_gap = if gap > 0.0 { 1.0 / gap } else { 0.0 };
+        Self { gap, gap_sq: gap * gap, inv_gap, cells: std::collections::HashMap::new() }
+    }
+
+    #[inline]
+    fn key(&self, x: f32, z: f32) -> (i32, i32) {
+        ((x * self.inv_gap).floor() as i32, (z * self.inv_gap).floor() as i32)
+    }
+
+    pub(crate) fn insert_iter(&mut self, pts: impl Iterator<Item = [f32; 2]>) {
+        if self.gap <= 0.0 {
+            return;
+        }
+        for p in pts {
+            self.cells.entry(self.key(p[0], p[1])).or_default().push(p);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_clear(&self, x: f32, z: f32) -> bool {
+        self.is_clear_within(x, z, self.gap)
+    }
+
+    #[inline]
+    pub(crate) fn is_clear_within(&self, x: f32, z: f32, dist: f32) -> bool {
+        if self.gap <= 0.0 || dist <= 0.0 || self.cells.is_empty() {
+            return true;
+        }
+        let d2 = dist * dist;
+        let reach = (dist * self.inv_gap).ceil() as i32;
+        let (cx, cz) = self.key(x, z);
+        for gz in (cz - reach)..=(cz + reach) {
+            for gx in (cx - reach)..=(cx + reach) {
+                if let Some(cell) = self.cells.get(&(gx, gz)) {
+                    for p in cell {
+                        let dx = p[0] - x;
+                        let dz = p[1] - z;
+                        if dx * dx + dz * dz < d2 {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub(crate) fn filter_apart(&self, new: Vec<Obj>) -> Vec<Obj> {
+        if self.gap <= 0.0 || self.cells.is_empty() {
+            return new;
+        }
+        let _ = self.gap_sq;
+        if new.len() >= 2048 {
+            new.into_par_iter().filter(|o| self.is_clear(o.x, o.z)).collect()
+        } else {
+            new.into_iter().filter(|o| self.is_clear(o.x, o.z)).collect()
+        }
+    }
+
+    pub(crate) fn filter_apart_within(&self, new: Vec<Obj>, dist: f32) -> Vec<Obj> {
+        if self.gap <= 0.0 || dist <= 0.0 || self.cells.is_empty() {
+            return new;
+        }
+        if new.len() >= 2048 {
+            new.into_par_iter().filter(|o| self.is_clear_within(o.x, o.z, dist)).collect()
+        } else {
+            new.into_iter().filter(|o| self.is_clear_within(o.x, o.z, dist)).collect()
+        }
+    }
+}
+
 pub(crate) fn keep_apart(planted: impl Iterator<Item = [f32; 2]>, new: Vec<Obj>, gap: f32) -> Vec<Obj> {
     if gap <= 0.0 {
         return new;
     }
-    let key = |x: f32, z: f32| ((x / gap).floor() as i32, (z / gap).floor() as i32);
-    let mut grid: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>> = std::collections::HashMap::new();
-    for p in planted {
-        grid.entry(key(p[0], p[1])).or_default().push(p);
-    }
-    new.into_iter().filter(|o| {
-        let (cx, cz) = key(o.x, o.z);
-        !(cz - 1..=cz + 1).any(|z| (cx - 1..=cx + 1).any(|x| grid.get(&(x, z)).is_some_and(|c| c.iter().any(|p| (p[0] - o.x).hypot(p[1] - o.z) < gap))))
-    }).collect()
+    let mut grid = SpatialGrid::new(gap);
+    grid.insert_iter(planted);
+    grid.filter_apart(new)
 }
 
 pub fn generate_forest(w: &mut World, assets: &AssetIndex, req: ForestRequest, job: &Job) -> Result<(Vec<Obj>, Vec<String>)> {

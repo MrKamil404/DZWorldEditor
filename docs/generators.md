@@ -484,7 +484,7 @@ Joins the places of a map with roads: see [Roads](roads.md#a-network-of-roads).
 | Terrain | [Realistic terrain](#realistic-terrain); off when the map has its terrain |
 | Rivers and lakes | [Biomes](#biomes), only their water |
 | Settlements | [Settlement network](#settlement-network) |
-| Roads and motorways | [Road network](roads.md#a-network-of-roads) |
+| Roads and motorways | [Road network](roads.md#a-network-of-roads) (defaults to **Parts of the game**) |
 | Buildings | the towns, villages and hamlets of the settlement network |
 | Airfields | [Airfields](#airfields), on flat open land away from settlements and roads |
 | Castles | [Medieval castles](#medieval-castles), on prominent hilltops away from towns |
@@ -581,6 +581,9 @@ Sakhal patterns:
   **Trees and bushes** weaves vanilla trees, bushes and weeds into open pockets and along perimeter
   flanks, while selective clearing leaves surrounding forests intact. **Access road** links the
   curved internal roads out through the gate to the nearest road on the map.
+* **Element prefabs and fence spacing:** replace default buildings and perimeter segments with your
+  own library prefabs and tune perimeter **Fence spacing**. Larger prefabs are placed without
+  overlap and automatically expand the ground and perimeter beyond the initial radius.
 
 ## Summer camps
 
@@ -602,7 +605,8 @@ onto a point on the map or onto a polygon shape, then press **Generate**.
   **Perimeter fence and gate**, **Access road** (automatically aimed at and joined to a nearby
   road), **Internal walkways**, **Camp details** (cabin lamps, benches, water pump, noticeboards
   with camp schedule, toilets, shed, dumpster bay, woodpiles and entrance wrecks) and **Trees
-  inside camp**.
+  inside camp**. Replace default elements with your own library prefabs (expanding the camp
+  perimeter dynamically without overlap) and adjust perimeter **Fence spacing**.
 * **Ground**: levels terrain pads under cabins, buildings and the sports court, clears existing
   trees and bushes (returned on undo) and paints grass yards, dirt paths and entrance gravel.
 
@@ -627,9 +631,9 @@ point or a polygon shape and press **Generate**.
   the generator fits a non-rectangular 8-vertex perimeter fence and grass ground around the whole
   complex with a safety margin. Both the editor outline and road keep-out zones match this exact
   perimeter so generated roads route around the airfield.
-* **Element prefabs:** replace default **Hangars**, **Shelters**, **Barracks**, **Camps and tents**,
+* **Element prefabs and fence spacing:** replace default **Hangars**, **Shelters**, **Barracks**, **Camps and tents**,
   **Vehicles and wrecks**, **Airfield details** and **Perimeter fence** with your own library prefabs
-  (or fence preset). Larger prefabs are placed without overlap and automatically expand the ground
+  (or fence preset) and tune **Fence spacing**. Larger prefabs are placed without overlap and automatically expand the ground
   and perimeter fence.
 * **Ground and access:** levels a runway plateau, clears trees on the grounds and approach paths,
   paints concrete aprons and grass grounds, optionally adds an **Airport** keypoint, and links the
