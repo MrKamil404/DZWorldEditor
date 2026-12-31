@@ -82,6 +82,8 @@ pub struct ViewCache {
     /// The terrain horizon of the last view, with the terrain revision it was taken from:
     /// a view that only turns keeps it.
     horizon: Option<(u64, crate::occlusion::Horizon)>,
+    /// Previous chosen LOD per visible object id, for ±15% hysteresis across LOD thresholds.
+    last_lod: std::collections::HashMap<u32, u8>,
 }
 
 /// Grass range, objects rev, height rev, pick meshes count, generated roads rev.
@@ -855,6 +857,7 @@ fn write_instance(out: &mut Vec<f32>, m: &[[f32; 3]; 3], p: V3, tint: [f32; 4]) 
 
 /// An object within reach of the 3D view, as it is drawn.
 struct Listed<'a> {
+    id: u32,
     o: &'a Obj,
     /// Height of its origin.
     y: f32,
@@ -867,6 +870,8 @@ struct Listed<'a> {
     tint: [f32; 4],
     /// In the view; otherwise it may only cast a shadow into it.
     seen: bool,
+    /// Already confirmed hidden behind terrain horizon (may still cast shadows).
+    behind_terrain: bool,
     /// Building is rendered dynamically with split moving doors in walk mode (keep its proxies!).
     walk_split: bool,
 }
@@ -899,8 +904,8 @@ const EVENT_TINT: [f32; 4] = [1.0, 0.8, 0.35, 1.0];
 
 /// Triangles of nearby buildings and rocks drawn on the CPU each time the 3D view's object
 /// list is rebuilt, to find what they hide (lowered during fast camera movement).
-const OCCLUDER_TRIANGLES: usize = 120_000;
-const OCCLUDER_TRIANGLES_FAST: usize = 45_000;
+const OCCLUDER_TRIANGLES: usize = 75_000;
+const OCCLUDER_TRIANGLES_FAST: usize = 18_000;
 /// Extra padding around the grass exclusion grid so small camera moves reuse it.
 const BARE_PAD: i32 = 20;
 /// How much wider than the 3D view its object list is made, in radians, and how far the
@@ -1022,6 +1027,16 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     let infos = &cache.infos;
     let tints = &cache.tints;
     let mut requests: Vec<(u32, u8)> = Vec::new();
+    let mut req_dist: ModelMap<(u32, u8), f32> = Default::default();
+    let mut push_req = |m: u32, l: u8, d: f32| {
+        let e = req_dist.entry((m, l)).or_insert(f32::MAX);
+        if d < *e {
+            if *e == f32::MAX {
+                requests.push((m, l));
+            }
+            *e = d;
+        }
+    };
     let mut proxy_requests: Vec<(u32, u8)> = Vec::new();
     let show_proxies = app.show_proxies;
 
@@ -1108,11 +1123,11 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     write_instance(instances.entry((m0, lod)).or_default(), &placed_m, at, tint);
                     record_mesh(m0, lod, 0.0, &mut cstats, &mut min_dist);
                     if lod != want {
-                        requests.push((m0, want));
+                        push_req(m0, want, 0.0);
                     }
                     return;
                 }
-                requests.push((m0, want));
+                push_req(m0, want, 0.0);
             }
             let tint = if sel { SELECT_TINT } else { tints[o.model as usize] };
             write_box(&mut boxes, o, doc.height_range[1] + 5.0, info, tint, (v.mpp * 2.0).max(0.2));
@@ -1162,6 +1177,10 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         // drawn so far, nearest first. Not under the terrain, where it hides nothing.
         let occlusion = app.settings.occlusion && !app.camera_under && eye[1] > world.height.sample(eye[0], eye[2]);
         let height_rev = renderer.height_rev;
+        let mut last_lod = std::mem::take(&mut cache.last_lod);
+        if last_lod.len() > 250_000 {
+            last_lod.clear();
+        }
         let mut horizon = match cache.horizon.take() {
             Some((rev, mut h)) if occlusion => {
                 if rev != height_rev || !h.fits(&world.height, eye, range) {
@@ -1172,12 +1191,21 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             _ => occlusion.then(|| crate::occlusion::Horizon::new(&world.height, eye, range)),
         };
         let horizon_margin = horizon.as_ref().map_or(0.0, |h| h.move_margin(eye));
+        if let Some(h) = &mut horizon {
+            let half_hfov = (v.tan_half_fov * v.aspect.max(1.0)).atan() + VIEW_MARGIN;
+            h.precompute_frustum(&world.height, v.forward, half_hfov);
+        }
         let mut depth = occlusion.then(|| crate::occlusion::DepthBuffer::new(&wide, 256));
         // Drawing occluders on the CPU is worth it only up to a point; past it the GPU is
         // quicker at drawing what they would have hidden. Lowered during fast camera movement.
         let occ_cap = if moving_fast { OCCLUDER_TRIANGLES_FAST } else { OCCLUDER_TRIANGLES };
         let mut occluder_triangles_left: usize = occ_cap;
         let t_f = std::time::Instant::now();
+        let norm_planes: [[f32; 4]; 6] = planes.map(|p| {
+            let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(1e-6);
+            [p[0] / l, p[1] / l, p[2] / l, p[3] / l]
+        });
+        let range_sq = range * range;
         let mut order: Vec<(i32, i32, i32)> = Vec::with_capacity(((2 * cells + 1) * (2 * cells + 1)) as usize);
         for gz in kz - cells..=kz + cells {
             for gx in kx - cells..=kx + cells {
@@ -1204,24 +1232,29 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         });
         cstats.culled_frustum += frustum_cell_objs;
         cstats.culled_range += cstats.total_objects.saturating_sub(cells_in_frustum_objs + frustum_cell_objs);
-        // Where each object stands is worked out on all cores, cell by cell; the budgets below
-        // then go through them in order, nearest cells first.
+        // Where each object stands, frustum culling, and read-only terrain horizon occlusion run
+        // on all cores; the sequential loop below handles DepthBuffer and triangle budgets.
         let hidden = &app.hidden_objects;
-        let cell_results: Vec<(Vec<Listed>, usize, usize, usize, usize)> = order.par_iter().map(|&(_, gx, gz)| {
+        let horizon_ref = horizon.as_ref();
+        let cell_results: Vec<(Vec<Listed>, usize, usize, usize, usize, usize)> = order.par_iter().map(|&(_, gx, gz)| {
             let mut out = Vec::new();
-            let (mut n_hid, mut n_rng, mut n_sml, mut n_fru) = (0usize, 0usize, 0usize, 0usize);
+            let (mut n_hid, mut n_rng, mut n_sml, mut n_fru, mut n_occ_t) = (0usize, 0usize, 0usize, 0usize, 0usize);
             for &id in world.objects.cell((gx, gz)) {
                 let Some(o) = world.objects.get(id) else { continue };
                 if !world.object_visible(o) || hidden.contains(&id) {
                     n_hid += 1;
                     continue;
                 }
-                let walk_split = walk_door_objs.contains(&id);
+                let (dx, dz) = (o.x - eye[0], o.z - eye[2]);
+                if dx * dx + dz * dz > range_sq {
+                    n_rng += 1;
+                    continue;
+                }
                 let info = &infos[o.model as usize];
-                let y = ObjectStore::origin_y(o, &world.height);
-                let (dx, dy, dz) = (o.x - eye[0], y - eye[1], o.z - eye[2]);
-                let d = (dx * dx + dy * dy + dz * dz).sqrt();
                 let size = if info.known { (info.max[1] - info.min[1]).max(info.max[0] - info.min[0]).max(info.max[2] - info.min[2]) * o.scale } else { 2.0 };
+                let y = ObjectStore::origin_y(o, &world.height);
+                let dy = y - eye[1];
+                let d = (dx * dx + dy * dy + dz * dz).sqrt();
                 if d > range {
                     n_rng += 1;
                     continue;
@@ -1231,40 +1264,53 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     continue;
                 }
                 let sel = selection.contains(&id);
+                // Cheap bounding sphere test with pre-normalized frustum planes before building matrices.
+                let (cx, cy, cz, reach) = if info.known {
+                    let mid_y = (info.min[1] + info.max[1]) * 0.5 * o.scale;
+                    let r = dot(sub(info.max, info.min), sub(info.max, info.min)).sqrt() * 0.5 * o.scale + 1.5;
+                    (o.x, y + mid_y, o.z, r)
+                } else {
+                    (o.x, y, o.z, 3.0)
+                };
+                let seen = !norm_planes.iter().any(|p| p[0] * cx + p[1] * cy + p[2] * cz + p[3] < -reach);
+                if !seen && d >= shadow_range {
+                    n_fru += 1;
+                    continue;
+                }
+                // Parallel read-only terrain horizon test before building placement matrices.
+                let behind_terrain = seen && !sel && info.known && horizon_ref.is_some_and(|h| {
+                    let top = y + info.max[1] * o.scale;
+                    let radius = (info.max[0] - info.min[0]).hypot(info.max[2] - info.min[2]) * 0.5 * o.scale;
+                    h.hides_readonly(o.x, o.z, top, radius, horizon_margin)
+                });
+                if behind_terrain && d >= shadow_range {
+                    n_occ_t += 1;
+                    continue;
+                }
+                let walk_split = walk_door_objs.contains(&id);
                 let tint = if sel { SELECT_TINT } else { [1.0, 1.0, 1.0, 0.0] };
                 let (placed_m, y) = placed_matrix(o, info, &world.height, y);
                 let (placed_m, at) = joins.apply(id, info, placed_m, [o.x, y, o.z]);
-                let (centre, reach) = if info.known {
-                    let mid = [(info.min[0] + info.max[0]) * 0.5, (info.min[1] + info.max[1]) * 0.5, (info.min[2] + info.max[2]) * 0.5];
-                    let c = std::array::from_fn::<f32, 3, _>(|k| at[k] + placed_m[0][k] * mid[0] + placed_m[1][k] * mid[1] + placed_m[2][k] * mid[2]);
-                    (c, dot(sub(info.max, info.min), sub(info.max, info.min)).sqrt() * 0.5 * o.scale + 1.0)
-                } else {
-                    (at, 3.0)
-                };
-                let seen = !planes.iter().any(|p| p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3] < -reach * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt());
-                if seen || d < shadow_range {
-                    out.push(Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split });
-                } else {
-                    n_fru += 1;
-                }
+                out.push(Listed { id, o, y, at, placed_m, d, size, sel, tint, seen, behind_terrain, walk_split });
             }
-            (out, n_hid, n_rng, n_sml, n_fru)
+            (out, n_hid, n_rng, n_sml, n_fru, n_occ_t)
         }).collect();
         frustum_ms = t_f.elapsed().as_secs_f32() * 1000.0;
         let t_occ = std::time::Instant::now();
         {
-            for (list, n_hid, n_rng, n_sml, n_fru) in cell_results {
+            for (list, n_hid, n_rng, n_sml, n_fru, n_occ_t) in cell_results {
                 cstats.hidden_manual += n_hid;
                 cstats.culled_range += n_rng;
                 cstats.culled_small += n_sml;
                 cstats.culled_frustum += n_fru;
-                for Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split } in list {
+                cstats.occluded_terrain += n_occ_t;
+                for Listed { id: obj_id, o, y, at, placed_m, d, size, sel, tint, seen, behind_terrain, walk_split } in list {
                     let info = &infos[o.model as usize];
                     let (m0, m1) = (o.model, renderer.impostor_layers.get(&o.model));
                     // Buildings with open/animating doors are drawn dynamically by `append_walk_objects`,
                     // but we still emit their interior/exterior proxies here so furniture never disappears.
                     if walk_split {
-                        if seen && show_proxies && d < PROXY_RANGE {
+                        if seen && !behind_terrain && show_proxies && d < PROXY_RANGE {
                             if let Some(list) = app.proxies.get(&world.objects.models[m0 as usize].path, &app.db, &app.ctx) {
                                 for p in list.iter() {
                                     let (axes, pat) = crate::proxies::place(&placed_m, at, p);
@@ -1295,19 +1341,19 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                         push_shadow(m0, want, last, d, size, &placed_m, at, tint, &mut shadow_triangles, false);
                         continue;
                     }
-                    // Hidden behind the terrain or the objects before it: left out, though it
-                    // may still cast a shadow onto what is seen. Selected objects always show.
-                    if !sel && info.known {
-                        let top = y + info.max[1] * o.scale;
-                        let radius = (info.max[0] - info.min[0]).hypot(info.max[2] - info.min[2]) * 0.5 * o.scale;
-                        let behind_terrain = horizon.as_mut().is_some_and(|h| h.hides_with_margin(&world.height, o.x, o.z, top, radius, horizon_margin));
-                        let behind_objects = !behind_terrain && depth.as_mut().is_some_and(|b| b.hides(&crate::occlusion::box_corners(info.min, info.max, &placed_m, at)));
-                        if behind_terrain || behind_objects {
-                            if behind_terrain {
-                                cstats.occluded_terrain += 1;
-                            } else {
-                                cstats.occluded_objects += 1;
-                            }
+                    // Hidden behind the terrain (already checked in parallel) or behind nearer objects.
+                    let is_plant = plants.get(m0 as usize).copied().unwrap_or(false);
+                    let cheap_billboard = d >= far && is_plant && m1.is_some();
+                    if behind_terrain {
+                        cstats.occluded_terrain += 1;
+                        let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
+                        push_shadow(m0, last, last, d, size, &placed_m, at, tint, &mut shadow_triangles, true);
+                        continue;
+                    }
+                    if !sel && info.known && !cheap_billboard {
+                        let behind_objects = depth.as_mut().is_some_and(|b| b.hides(&crate::occlusion::box_corners(info.min, info.max, &placed_m, at)));
+                        if behind_objects {
+                            cstats.occluded_objects += 1;
                             let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
                             push_shadow(m0, last, last, d, size, &placed_m, at, tint, &mut shadow_triangles, true);
                             continue;
@@ -1317,7 +1363,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     // Only what covers a fair part of the view is worth drawing as an occluder.
                     if let (Some(buf), Some(tris)) = (depth.as_mut(), renderer.occluder(m0)) {
                         let n = tris.len() / 3;
-                        if d < 600.0 && size >= 4.0 && size / d.max(1.0) > 0.04 && n <= occluder_triangles_left && !plants.get(m0 as usize).copied().unwrap_or(false) {
+                        if d < 600.0 && size >= 4.0 && size / d.max(1.0) > 0.04 && n <= occluder_triangles_left && !is_plant {
                             occluder_triangles_left -= n;
                             buf.draw(tris, &placed_m, at);
                             cstats.occluders += 1;
@@ -1326,10 +1372,28 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     }
                     let last = renderer.lod_count(m0).map_or(u8::MAX, |c| c.saturating_sub(1));
                     // Each LOD of the model takes over at twice the distance of the one before it;
-                    // large models keep theirs for longer.
+                    // large models keep theirs for longer. Apply ±15% hysteresis to avoid thrashing.
                     let step = near * (size / 12.0).clamp(0.6, 3.0);
-                    let want = if d < step { 0 } else { ((d / step).log2().floor() as u8).saturating_add(1) }.min(12).min(last);
-                    let billboard = m1.filter(|_| plants.get(m0 as usize).copied().unwrap_or(false));
+                    let mut want = if d < step { 0 } else { ((d / step).log2().floor() as u8).saturating_add(1) }.min(12).min(last);
+                    if let Some(&prev) = last_lod.get(&obj_id) {
+                        let prev = prev.min(last);
+                        if prev.saturating_add(1) == want {
+                            let thresh = step * (1u32 << prev.min(12)) as f32;
+                            if d < thresh * 1.15 {
+                                want = prev;
+                            }
+                        } else if want.saturating_add(1) == prev {
+                            let thresh = step * (1u32 << want.min(12)) as f32;
+                            if d > thresh * 0.85 {
+                                want = prev;
+                            }
+                        }
+                    }
+                    last_lod.insert(obj_id, want);
+                    if size < 4.0 && d > near * 0.6 {
+                        want = want.max(1).min(last);
+                    }
+                    let billboard = m1.filter(|_| is_plant);
                     if d < far || sel || billboard.is_none() {
                         if let Some((lod, n)) = renderer.best_lod(m0, want).filter(|_| triangles_left > 0 || (billboard.is_none() && no_billboard_left > 0)) {
                             if triangles_left > 0 {
@@ -1362,17 +1426,17 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                             }
                             push_shadow(m0, want, last, d, size, &placed_m, at, tint, &mut shadow_triangles, false);
                             if lod != want {
-                                requests.push((m0, want));
+                                push_req(m0, want, d);
                             }
-                            if billboard.is_none() && m1.is_none() && plants.get(m0 as usize).copied().unwrap_or(false) {
-                                requests.push((m0, LOD_BILLBOARD.min(last)));
+                            if billboard.is_none() && m1.is_none() && is_plant {
+                                push_req(m0, LOD_BILLBOARD.min(last), d);
                             }
                             continue;
                         }
                     }
-                    requests.push((m0, want));
+                    push_req(m0, want, d);
                     if m1.is_none() {
-                        requests.push((m0, LOD_BILLBOARD.min(last)));
+                        push_req(m0, LOD_BILLBOARD.min(last), d);
                     }
                     // Proxy-only models (such as `Mil_Tent_Big1_5.p3d`, whose visual LOD consists
                     // solely of proxy triangles) have no direct mesh of their own: render their
@@ -1415,6 +1479,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         }
         occlusion_ms = t_occ.elapsed().as_secs_f32() * 1000.0;
         horizon_kept = horizon.map(|h| (height_rev, h));
+        cache.last_lod = last_lod;
     }
     // The objects of the event groups of the mission, where the events would place them.
     let mut ghost_requests: Vec<(u32, u8)> = Vec::new();
@@ -1771,9 +1836,15 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         clutter_ms,
         pack_ms,
     };
-    let to_load: Vec<(u32, u8, String)> = requests.into_iter().map(|(m, l)| (m, l, world.objects.models[m as usize].path.clone())).collect();
-    for (m, l, path) in to_load {
-        app.loader.request((m, l), &path);
+    let to_load: Vec<(u32, u8, f32, String)> = requests
+        .into_iter()
+        .map(|(m, l)| {
+            let d = req_dist.get(&(m, l)).copied().unwrap_or(1000.0);
+            (m, l, d, world.objects.models[m as usize].path.clone())
+        })
+        .collect();
+    for (m, l, d, path) in to_load {
+        app.loader.request_at((m, l), &path, d);
     }
     for (key, mesh, textures, materials, lies) in net_requests {
         app.loader.request_mesh((key, 0), mesh, textures, materials, lies);
