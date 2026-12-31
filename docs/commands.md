@@ -94,7 +94,8 @@ Some keys are not in the list, because they need the mouse pointer over the map 
 the brush size and strength (`[` `]`, Shift+`[` `]`), copying to the cursor (C, V), flying the
 camera, and laying road pieces. While walking on the map, `WASD` moves, `Shift` sprints, `Space`
 jumps or climbs, `C` crouches, `Z` goes prone, `F` opens doors or uses ladders, `V` switches
-1PP / 3PP, `H` teleports to your aim, and `Esc` returns to the editor.
+1PP / 3PP, hold right mouse button for focus zoom, `H` teleports to your aim, and `Esc` returns
+to the editor.
 
 ## Commands of the menus
 

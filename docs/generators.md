@@ -475,6 +475,17 @@ When you delete the network, you can keep its places.
 
 Joins the places of a map with roads: see [Roads](roads.md#a-network-of-roads).
 
+## Railway network
+
+The **Railways** generator connects settlements with a railway network built from the game's
+track parts, sized to each settlement (from village halts to full city stations with platforms,
+warehouses and freight sidings). Choose which settlement types to connect (or pick a custom list),
+add optional reachable map-edge exits, automatic road level crossings where tracks cross classic
+roads, and buffer stops on dead ends. Station models use drag-and-drop model slots, and the map
+preview lets you toggle lines, draw custom tracks and drag station markers to reposition them.
+On maps with multiple islands or disconnected landmasses, separate networks are built on each; click
+**Rebuild** to recompute the preview layout from scratch.
+
 ## Planner
 
 **Edit > Planner...** makes a whole map step by step with the generators of the editor:
@@ -485,7 +496,10 @@ Joins the places of a map with roads: see [Roads](roads.md#a-network-of-roads).
 | Rivers and lakes | [Biomes](#biomes), only their water |
 | Settlements | [Settlement network](#settlement-network) |
 | Roads and motorways | [Road network](roads.md#a-network-of-roads) (defaults to **Parts of the game**) |
+| Railways and stations | [Railway network](#railway-network) |
 | Buildings | the towns, villages and hamlets of the settlement network |
+| Military bases | [Military bases](#military-bases), placed away from settlements with live map preview |
+| Summer camps | [Summer camps](#summer-camps), placed in woodland clearings with live map preview |
 | Airfields | [Airfields](#airfields), on flat open land away from settlements and roads |
 | Castles | [Medieval castles](#medieval-castles), on prominent hilltops away from towns |
 | High voltage lines | [High voltage network](#high-voltage-network) |

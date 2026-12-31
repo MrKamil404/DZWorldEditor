@@ -84,6 +84,8 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   Radial menu size**, or switch back to the classic list in **Settings > General > Use radial
   context menu in viewport**.
 
+  ![The radial context menu with six submenus](screenshots/radial-root.jpg)
+
   ![The radial context menu showing object variants with 3D thumbnails](screenshots/radial-menu.jpg)
 * **Outliner** (right): terrain, mask and satellite modifiers, generators, roads and object
   layers. Click one to select it; the **Details** below it shows and changes what is selected.
@@ -101,6 +103,8 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   drawn vs. hidden objects (and why they were culled or occluded), GPU draw calls and triangles,
   loading queue, and a collapsible CPU breakdown. Includes **Pause**, **Reset**, **Copy report**,
   and a **3D / 2D** switcher.
+
+  ![The Performance tab with live frame-time graph, VRAM budget and culling stats](screenshots/performance-tab.jpg)
 * **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
   models of the work drive, the generators, presets and prefabs, with scope buttons
   (`All | P:\ | Lib. | Mine`), a DayZ map origin filter (Chernarus, Livonia, Sakhal, Nasdara, Mods)
@@ -341,6 +345,8 @@ the editor takes too much memory next to other programs, or if you want a tighte
 meshes directly onto the terrain depth buffer so uneven hills never poke through).
 
 ![The Settings window, on the paths of the game and DayZ Tools](screenshots/settings.jpg)
+
+![Settings > Graphics showing quality presets, distances, and detected VRAM budget](screenshots/settings-graphics.jpg)
 
 **All commands** (F1, also in the Help menu) is a list you search by typing. It has the commands of
 the menus and the keyboard, with their keys. It also finds recent projects, key points and

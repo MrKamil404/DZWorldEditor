@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.4
+## 1.0.0
 
 ### New
 
@@ -125,12 +125,13 @@
 - **Terrain edge pillars and military wall gaps.** Fixed swapped `[x, z, height]` coordinates in the **Summer camp**, **Military base** and **Airfield** generators that caused terrain pillars near map edges, and prevented military perimeter wall panels from colliding with each other and leaving gaps.
 - **Military outpost tents.** Fixed `mil_tent_big1_*` entrance orientation by 180° so tents face into the camp courtyard.
 - **Snow under a roof window lies on the floor.** Snow falling through an open roof window (such as in `Shed_Closed`) now slopes down to the floor instead of floating flat above it.
+- **Active tool brush hidden in walk mode.** Switching into **Walk** mode no longer leaves the active sculpt, paint or place brush circle drawn on the ground.
 
 ### Good to know
 
-- Projects saved in 0.9.4 still open in 0.9.3. New settings are ignored there: rivers and lakes you switched off come back when you run Biomes again, and Realistic terrain no longer shapes land by biome.
-- 0.9.3 opens a project with a **Hamlet**, **Village**, **Small town**, **City**, **Military base**, **Summer camp**, **Airfield**, **Runway**, **Castle** or **Sea ice** generator without that generator; its placed buildings and streets stay, but saving in 0.9.3 removes the generator from 0.9.4 as well.
-- The first time you open a project in 0.9.4, the editor checks object links once and offers automatic repair if any older autosave disconnected them.
+- Projects saved in 1.0.0 still open in 0.9.3. New settings are ignored there: rivers and lakes you switched off come back when you run Biomes again, and Realistic terrain no longer shapes land by biome.
+- 0.9.3 opens a project with a **Hamlet**, **Village**, **Small town**, **City**, **Military base**, **Summer camp**, **Airfield**, **Runway**, **Castle**, **Sea ice** or **Railways** generator without that generator; its placed buildings, streets and tracks stay, but saving in 0.9.3 removes the generator from 1.0.0 as well.
+- The first time you open a project in 1.0.0, the editor checks object links once and offers automatic repair if any older autosave disconnected them.
 
 ## 0.9.3
 
