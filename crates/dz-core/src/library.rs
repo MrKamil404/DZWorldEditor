@@ -3034,8 +3034,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 70);
-        assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings") && names.contains(&"Summer camp") && names.contains(&"Military base"));
+        assert_eq!(names.len(), 82);
+        assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings") && names.contains(&"Summer camp") && names.contains(&"Military base") && names.contains(&"Railway network") && names.contains(&"Airfield") && names.contains(&"Runway") && names.contains(&"Castle") && names.contains(&"Sea ice"));
         assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam") && names.contains(&"Lakes in hollows") && names.contains(&"Ivy on buildings"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
