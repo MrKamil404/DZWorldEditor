@@ -30583,5 +30583,40 @@
     "pl": "VRAM",
     "de": "VRAM",
     "ru": "VRAM"
+  },
+  "Canteen": {
+    "pl": "Stołówka",
+    "de": "Kantine",
+    "ru": "Столовая"
+  },
+  "Fence spacing": {
+    "pl": "Odstęp płotu",
+    "de": "Zaunabstand",
+    "ru": "Интервал забора"
+  },
+  "Gap between fence pieces; negative values overlap them.": {
+    "pl": "Odstęp między elementami płotu; wartości ujemne nakładają je na siebie.",
+    "de": "Abstand zwischen Zaunteilen; negative Werte überlappen sie.",
+    "ru": "Зазор между секциями забора; отрицательные значения перекрывают их."
+  },
+  "Gap between wall or fence pieces; negative values overlap them.": {
+    "pl": "Odstęp między elementami muru lub płotu; wartości ujemne nakładają je na siebie.",
+    "de": "Abstand zwischen Mauer- oder Zaunteilen; negative Werte überlappen sie.",
+    "ru": "Зазор между секциями стены или забора; отрицательные значения перекрывают их."
+  },
+  "HQ and command": {
+    "pl": "Sztab i dowództwo",
+    "de": "Hauptquartier und Kommando",
+    "ru": "Штаб и командование"
+  },
+  "Tents and camo": {
+    "pl": "Namioty i siatki",
+    "de": "Zelte und Tarnung",
+    "ru": "Палатки и маскировка"
+  },
+  "Watchtowers": {
+    "pl": "Wieże wartownicze",
+    "de": "Wachtürme",
+    "ru": "Сторожевые вышки"
   }
 }

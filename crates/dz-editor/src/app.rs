@@ -4507,10 +4507,12 @@ impl App {
                     }
                     GenTarget::Point(p) => {
                         steps.push(Change::Generators(doc.world.generators.clone()));
-                        let moved = m.apply(*p);
+                        let old = *p;
+                        let moved = m.apply(old);
                         if let Some(x) = doc.world.generators.iter_mut().find(|x| x.id == id) {
                             x.target = GenTarget::Point(moved);
                         }
+                        dz_core::planner::sync_moved_generator(&mut doc.world, id, old, moved);
                     }
                     _ => {}
                 }

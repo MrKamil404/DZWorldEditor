@@ -35,7 +35,15 @@ fn area_of(w: &World, target: &GenTarget, g: &MilitaryGen) -> Option<Area> {
 /// The outline of the selected military base when placed at a point, drawn over the map.
 pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
     let Some(g) = app.selected_generator.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)) else { return Vec::new() };
-    let (GeneratorKind::Military(m), GenTarget::Point(p)) = (&g.kind, &g.target) else { return Vec::new() };
+    let GeneratorKind::Military(m) = &g.kind else { return Vec::new() };
+    if !m.fitted_perimeter.is_empty() && !g.objects.is_empty() {
+        let mut ring = m.fitted_perimeter.clone();
+        if let Some(&first) = ring.first() {
+            ring.push(first);
+        }
+        return vec![(ring, 1.0)];
+    }
+    let GenTarget::Point(p) = &g.target else { return Vec::new() };
     let ring = |r: f32| {
         (0..=72)
             .map(|k| {
@@ -60,6 +68,8 @@ pub(super) fn run(app: &mut App, id: u64) {
     if app.ground_locked() {
         (g.flatten, g.paint) = (false, false);
     }
+    let all_prefabs: Vec<_> = app.library.prefabs.iter().chain(&app.built_in_prefabs).cloned().collect();
+    g.presets.resolve_prefabs(&all_prefabs, &app.all_object_presets());
     let (label, db, catalog) = (inst.name.clone(), app.db.clone(), app.road_catalog.clone());
     let mut copy = town::copy_for(w, id, &area);
     let start = doc.history.revision;
@@ -72,12 +82,16 @@ pub(super) fn run(app: &mut App, id: u64) {
         let mut tiles = dz_core::landscape::polygon_tiles(&copy, &paint);
         let dropped = dz_core::maskmod::keep_tile_limit(&copy, &mut tiles);
         made.paint.clear();
+        let perimeter = std::mem::take(&mut made.perimeter);
         let (buildings, forts, total) = (made.homes, made.others, made.objects.len());
         Ok(Box::new(move |a: &mut App| {
             let Some(d) = a.doc.as_mut() else { return };
             if !d.world.generators.iter().any(|g| g.id == id) { return; }
             let same = d.history.revision == start;
             let put = town::put(&mut d.world, &db, id, made, &models);
+            if let Some(GeneratorKind::Military(m)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                m.fitted_perimeter = perimeter;
+            }
             d.history.push(label.clone(), Change::Group(put.changes));
             d.dirty.objects = true;
             a.selection.retain(|i| d.world.objects.get(*i).is_some());
@@ -124,6 +138,7 @@ fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, va
 
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut MilitaryGen, cx: &KindContext) {
     let Some(p) = &cx.military else { return };
+    let before_geom = (g.style, g.size, g.purpose, g.layout, g.seed, g.radius.to_bits());
     let (mut style, mut size, mut purpose) = (g.style, g.size, g.purpose);
     let mut changed = false;
     row(ui, &t("Base role"), |ui| {
@@ -172,6 +187,10 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut MilitaryGen, cx: &KindContext) {
 
     group(ui, "mil_defences", t("Perimeter and defences"), true, |ui| {
         crate::theme::check(ui, &mut g.perimeter, t("Perimeter wall or Hesco ring"));
+        if g.perimeter {
+            crate::theme::slider_field(ui, &t("Fence spacing"), crate::theme::ValueField::new(&mut g.fence_spacing, -2.0..=10.0).suffix(" m"))
+                .on_hover_text(t("Gap between wall or fence pieces; negative values overlap them."));
+        }
         crate::theme::check(ui, &mut g.watchtowers, t("Corner watchtowers"));
         ui.scope(|ui| share(ui, t("Fortifications"), &mut g.fortifications))
             .response
@@ -179,6 +198,21 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut MilitaryGen, cx: &KindContext) {
         ui.scope(|ui| share(ui, t("Tents and camo nets"), &mut g.tents_and_camo))
             .response
             .on_hover_text(t("Military tents, field medical tents and camouflage netting."));
+    });
+
+    let pal = crate::theme::pal();
+    let n_presets = g.presets.count();
+    let badge_presets = if n_presets == 0 { t("Default") } else { tf("{0} custom", &[&n_presets.to_string()]) };
+    crate::theme::section_badge(ui, &t("Element prefabs"), false, Some((&badge_presets, pal.text_dim)), |ui| {
+        prefab_slot(ui, &t("HQ and command"), "mil_preset_hq", &mut g.presets.hq, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Barracks"), "mil_preset_barracks", &mut g.presets.barracks, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Tents and camo"), "mil_preset_tents", &mut g.presets.tents, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Watchtowers"), "mil_preset_watchtowers", &mut g.presets.watchtowers, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Fortifications"), "mil_preset_forts", &mut g.presets.fortifications, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Military vehicles"), "mil_preset_vehicles", &mut g.presets.vehicles, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Supply containers"), "mil_preset_containers", &mut g.presets.containers, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        prefab_slot(ui, &t("Base details"), "mil_preset_details", &mut g.presets.details, &cx.prefab_items, &cx.thumbs, cx.selected_prefab);
+        object_preset_slot(ui, &t("Perimeter fence"), "mil_preset_fence", &mut g.presets.perimeter_fence, &cx.object_items, &cx.thumbs, cx.selected_preset);
     });
 
     group(ui, "mil_equipment", t("Vehicles, containers and details"), false, |ui| {
@@ -219,4 +253,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut MilitaryGen, cx: &KindContext) {
             layer_pick(ui, "mil_yard_surf", t("Dirt and gravel"), &mut g.yard_surface, &cx.layers, &cx.layer_pics);
         }
     });
+    if (g.style, g.size, g.purpose, g.layout, g.seed, g.radius.to_bits()) != before_geom {
+        g.fitted_perimeter.clear();
+    }
 }

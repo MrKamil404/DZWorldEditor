@@ -5,7 +5,7 @@
 //! so the ground has to be level before the mouth, about even across it, and rise fast behind
 //! it; from there on the hill has to stay higher than the roof all along the line.
 use super::fields::Survey;
-use super::{apply_edit, SiteEdit};
+use super::{apply_edit_tracked, SiteEdit};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
 use crate::underground::UndergroundGen;
@@ -178,6 +178,29 @@ pub fn sites(land: &Survey, d: &Digs, job: &Job) -> Result<Vec<Dig>> {
     let mut mouths = mouths;
     mouths.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1[0].total_cmp(&b.1[0])));
     let mut out: Vec<Dig> = Vec::new();
+    let mut used = vec![false; d.edits.len()];
+    let mut matched: Vec<bool> = Vec::new();
+    let shift_line = |line: &mut [P], target: P| {
+        let mut dx = target[0] - line[0][0];
+        let mut dz = target[1] - line[0][1];
+        if dx != 0.0 || dz != 0.0 {
+            let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+            for pt in line.iter() {
+                min_x = min_x.min(pt[0]);
+                max_x = max_x.max(pt[0]);
+                min_z = min_z.min(pt[1]);
+                max_z = max_z.max(pt[1]);
+            }
+            let lo = MAP_MARGIN;
+            let hi = (size - MAP_MARGIN).max(lo);
+            dx = dx.clamp(lo - min_x, hi - max_x);
+            dz = dz.clamp(lo - min_z, hi - max_z);
+            for pt in line.iter_mut() {
+                pt[0] += dx;
+                pt[1] += dz;
+            }
+        }
+    };
     let (mut caves, mut mines) = (d.caves, d.mines);
     let mut rng = StdRng::seed_from_u64(d.seed ^ 0xd165);
     for (_, p, into) in mouths {
@@ -242,28 +265,23 @@ pub fn sites(land: &Survey, d: &Digs, job: &Job) -> Result<Vec<Dig>> {
         }).max_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, mut line)) = line {
             let orig = line[0];
-            let (moved, off) = apply_edit(&d.edits, orig);
-            let mut dx = moved[0] - orig[0];
-            let mut dz = moved[1] - orig[1];
-            if dx != 0.0 || dz != 0.0 {
-                let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-                for pt in &line {
-                    min_x = min_x.min(pt[0]);
-                    max_x = max_x.max(pt[0]);
-                    min_z = min_z.min(pt[1]);
-                    max_z = max_z.max(pt[1]);
-                }
-                let lo = MAP_MARGIN;
-                let hi = (size - MAP_MARGIN).max(lo);
-                dx = dx.clamp(lo - min_x, hi - max_x);
-                dz = dz.clamp(lo - min_z, hi - max_z);
-                for pt in &mut line {
-                    pt[0] += dx;
-                    pt[1] += dz;
-                }
-            }
+            let (moved, off, hit) = apply_edit_tracked(&d.edits, &mut used, orig);
+            shift_line(&mut line, moved);
             out.push(Dig { mine, line, orig, off });
+            matched.push(hit);
             *(if mine { &mut mines } else { &mut caves }) -= 1;
+        }
+    }
+    for (ei, e) in d.edits.iter().enumerate() {
+        if used[ei] || e.off {
+            continue;
+        }
+        let Some(moved) = e.moved else { continue };
+        if let Some(idx) = matched.iter().rposition(|m| !*m) {
+            shift_line(&mut out[idx].line, moved);
+            out[idx].orig = e.orig;
+            out[idx].off = false;
+            matched[idx] = true;
         }
     }
     Ok(out)

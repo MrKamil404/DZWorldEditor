@@ -264,6 +264,10 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut AirfieldGen, cx: &KindContext) {
         share_slider(ui, t(if g.kind == AirfieldKind::Military { "HAS shelters and tents" } else { "Extra hangars" }), &mut g.shelters);
         share_slider(ui, t("Medical evacuation camp"), &mut g.medical_evac);
         crate::theme::check_row(ui, &mut g.perimeter, &t("Perimeter fence and gate"));
+        if g.perimeter {
+            crate::theme::slider_field(ui, &t("Fence spacing"), crate::theme::ValueField::new(&mut g.fence_spacing, -2.0..=10.0).suffix(" m"))
+                .on_hover_text(t("Gap between fence pieces; negative values overlap them."));
+        }
         crate::theme::check_row(ui, &mut g.add_keypoint, &t("Add map Airport keypoint"));
     });
 
