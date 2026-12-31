@@ -204,6 +204,17 @@ impl Grid {
             let k = g.cell_at(s.pos);
             g.stop[k] = Some(n);
         }
+        if !s.area.is_empty() {
+            let buf = if s.connect_outside { 220.0 } else { 0.0 };
+            for k in 0..side * side {
+                let p = at(k);
+                let inside = crate::planner::in_polygons(&s.area, p)
+                    || (buf > 0.0 && crate::planner::dist_to_polygons(&s.area, p) <= buf);
+                if !inside {
+                    g.shut[k] = true;
+                }
+            }
+        }
         g
     }
 
@@ -783,7 +794,7 @@ pub(super) fn lay_out(s: &Survey, g: &RoadsGen, job: &Job) -> Result<Plan> {
     // it begins or ends beside a town, on a main road.
     let size = grid.side as f32 * grid.cell;
     let mut fast: Vec<([f32; 2], bool)> = Vec::new();
-    if g.motorway.on {
+    if g.motorway.on && s.area.is_empty() {
         fast = exits(&grid, &stops, 2).into_iter().map(|p| (p, true)).collect();
         while fast.len() < 2 {
             let from = fast.first().map(|f| f.0);
@@ -796,8 +807,9 @@ pub(super) fn lay_out(s: &Survey, g: &RoadsGen, job: &Job) -> Result<Plan> {
             fast.push(([0, 1].map(|k| town.pos[k] + (toward[k] - town.pos[k]) / l * off), false));
         }
     }
-    let wanted = if fast.is_empty() { g.exits } else { g.exits + 2 };
-    let out = exits(&grid, &stops, wanted).into_iter().filter(|p| fast.iter().all(|f| apart(f.0, *p) > 1200.0)).take(g.exits as usize);
+    let exit_count = if s.area.is_empty() { g.exits } else { 0 };
+    let wanted = if fast.is_empty() { exit_count } else { exit_count + 2 };
+    let out = exits(&grid, &stops, wanted).into_iter().filter(|p| fast.iter().all(|f| apart(f.0, *p) > 1200.0)).take(exit_count as usize);
     for (k, p) in out.enumerate() {
         let c = grid.cell_at(p);
         if grid.stop[c].is_none() {
@@ -819,6 +831,13 @@ pub(super) fn lay_out(s: &Survey, g: &RoadsGen, job: &Job) -> Result<Plan> {
     }
     let joined = vec![false; stops.len()];
     let mut net = Net { grid, g, plan: Plan { stops, ..Default::default() }, cells: Vec::new(), in_net: HashSet::new(), joined };
+    if !s.area.is_empty() && s.connect_outside {
+        for k in 0..net.grid.on.len() {
+            if matches!(net.grid.on[k], On::Standing(_)) && !net.grid.shut[k] && net.in_net.insert(k) {
+                net.cells.push(k);
+            }
+        }
+    }
     for line in &s.motorways {
         net.over(line, &[], true);
     }

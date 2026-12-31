@@ -8,32 +8,42 @@ use super::town_ui::share;
 use super::*;
 use dz_core::biomes::BiomeGen;
 use dz_core::landscape::BendLineGen;
-use dz_core::planner::{airfields, camps, castles, digs, fields, military, plan_of, put_airfields, put_camps, put_castles, put_digs, put_fields, put_military, set_edit, BakePart, Planner, SiteEdit, State, Step};
+use dz_core::planner::{airfields, camps, castles, clear_override, digs, fields, find_override, military, plan_of, put_airfields, put_camps, put_castles, put_digs, put_fields, put_military, set_edit, set_override, BakePart, Planner, SiteEdit, State, Step};
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct PreviewSite {
     label: String,
+    subtitle: String,
     pos: [f32; 2],
     orig: [f32; 2],
     outline: Vec<[f32; 2]>,
     line: Option<Vec<[f32; 2]>>,
     off: bool,
     color: egui::Color32,
+    default_kind: GeneratorKind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum SitePreview {
     Sites(Step, Vec<PreviewSite>),
     Power(Vec<(Vec<[f32; 2]>, bool)>, Vec<[f32; 2]>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum SelectedItem {
+    Existing(u64),
+    Planned(Step, [f32; 2]),
+    PlannedPlace(u64),
 }
 
 #[derive(Default)]
 pub struct PlannerView {
     pub open: bool,
     chosen: Option<Step>,
+    selected_item: Option<SelectedItem>,
     run: Option<Run>,
     /// How the steps stand at this revision of the project.
     seen: Option<(u64, Planner, Vec<State>)>,
@@ -207,6 +217,9 @@ fn generator(app: &mut App, s: Step) -> Option<u64> {
 
 /// Shows a step: its settings in the window and what it would make on the map.
 fn choose(app: &mut App, s: Step) {
+    if app.planner.chosen != Some(s) {
+        app.planner.selected_item = None;
+    }
     app.planner.chosen = Some(s);
     if let Some(id) = generator(app, s) {
         app.selected_generator = Some(id);
@@ -387,7 +400,6 @@ fn make(app: &mut App, s: Step) {
                                 let Some(town_id) = pl.town else { return true };
                                 d.world.generators.iter().find(|x| x.id == town_id).is_none_or(|x| {
                                     x.target != GenTarget::Point(pl.pos)
-                                        || !matches!(&x.kind, GeneratorKind::Town(t) if (t.size, t.region) == (pl.size, pg.region))
                                 })
                             })
                         } else {
@@ -673,12 +685,18 @@ fn make_fields(app: &mut App) {
 // ---------------------------------------------------------------- the window
 
 enum Act {
+    General,
     Choose(Step),
     Switch(Step),
     Make(Vec<Step>),
     Bake(BakePart),
     Stop,
-    Open(u64),
+    SelectItem(Option<SelectedItem>),
+    TogglePlanned(Step, [f32; 2]),
+    ToggleExisting(Step, u64),
+    FlyTo([f32; 2], f32),
+    RunOne(u64),
+    ResetOverride(Step, [f32; 2], Option<u64>),
 }
 
 pub fn window(app: &mut App, ctx: &egui::Context) {
@@ -697,35 +715,174 @@ fn content(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(egui::vec2(left, height), egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_width(left);
-            egui::ScrollArea::vertical().id_salt("planner_steps").auto_shrink([false, false]).show(ui, |ui| steps(app, ui, &states, &mut act));
+            egui::ScrollArea::vertical().id_salt("planner_steps").auto_shrink([false, false]).show(ui, |ui| steps(app, ui, &plan, &states, &mut act));
         });
         ui.separator();
-        ui.vertical(|ui| {
+        let right = (ui.available_width() - 6.0).max(200.0);
+        ui.allocate_ui_with_layout(egui::vec2(right, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(right);
             egui::ScrollArea::vertical().id_salt("planner_settings").auto_shrink([false, false]).show(ui, |ui| {
                 match app.planner.chosen {
-                    None => {
-                        ui.add(egui::Label::new(t("Makes a whole map step by step with the generators of the editor. Choose a step on the left to see its settings and, on the map, what it will make. Steps you make again give the same result until you change something.")).wrap());
-                        ui.add_space(6.0);
-                        ui.weak(t("What every step made is a generator in the project and can be changed there as always."));
-                    }
+                    None => general_settings(app, ui, &plan),
                     Some(s) => settings(app, ui, s, &plan, &mut act),
                 }
             });
         });
     });
     match act {
+        Some(Act::General) => {
+            app.planner.chosen = None;
+            app.planner.selected_item = None;
+            (app.biomes.show, app.biomes.show_water, app.roads.show, app.rails.show) = (false, false, false, false);
+        }
         Some(Act::Choose(s)) => choose(app, s),
         Some(Act::Switch(s)) => change(app, Some(t("Planner")), |p, _| { let on = &mut p.step_mut(s).on; *on = !*on; }),
         Some(Act::Make(steps)) => start(app, steps),
         Some(Act::Bake(p)) => { crate::satellite::ensure_image(app); crate::satellite::bake_parts(app, vec![p]); }
         Some(Act::Stop) => app.cancel_task(),
-        Some(Act::Open(id)) => app.selected_generator = Some(id),
+        Some(Act::SelectItem(sel)) => {
+            if let Some(SelectedItem::Existing(id)) = sel {
+                app.selected_generator = Some(id);
+            }
+            app.planner.selected_item = sel;
+        }
+        Some(Act::TogglePlanned(s, orig)) => {
+            change(app, Some(t("Planner")), |p, _| {
+                if let Some(edits) = edits_of_mut(p, s) {
+                    set_edit(edits, orig, |e| e.off = !e.off);
+                }
+            });
+            app.planner.preview_key = None;
+        }
+        Some(Act::ToggleExisting(s, id)) => {
+            change(app, Some(t("Planner")), |p, w| {
+                let Some(pos) = w.generators.iter().find(|g| g.id == id).and_then(|g| generator_pos(w, g)) else { return };
+                if let Some(edits) = edits_of_mut(p, s) {
+                    let orig = edits
+                        .iter()
+                        .find(|e| {
+                            let cur = e.moved.unwrap_or(e.orig);
+                            (cur[0] - pos[0]).hypot(cur[1] - pos[1]) <= 80.0
+                        })
+                        .or_else(|| edits.iter().find(|e| (e.orig[0] - pos[0]).hypot(e.orig[1] - pos[1]) <= 80.0))
+                        .map(|e| e.orig)
+                        .unwrap_or(pos);
+                    set_edit(edits, orig, |e| e.off = !e.off);
+                }
+            });
+            app.planner.preview_key = None;
+        }
+        Some(Act::FlyTo(pos, radius)) => crate::goto::fly_to(app, dz_core::goto::Spot { x: pos[0], z: pos[1], radius }),
+        Some(Act::RunOne(id)) => super::run_generator(app, id),
+        Some(Act::ResetOverride(s, orig, maybe_id)) => {
+            change(app, Some(t("Planner")), |p, w| {
+                match s {
+                    Step::Airfields => {
+                        clear_override(&mut p.airfield_plan.overrides, orig);
+                        if let Some(id) = maybe_id {
+                            if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+                                if let GeneratorKind::Airfield(af) = &mut g.kind {
+                                    let mut fresh = dz_core::airfield::AirfieldGen::preset(af.kind, p.airfield_plan.style, af.size);
+                                    fresh.heading = af.heading;
+                                    fresh.seed = af.seed;
+                                    **af = fresh;
+                                }
+                            }
+                        }
+                    }
+                    Step::Castles => {
+                        clear_override(&mut p.castle_plan.overrides, orig);
+                        if let Some(id) = maybe_id {
+                            if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+                                if let GeneratorKind::Castle(cs) = &mut g.kind {
+                                    let mut fresh = dz_core::castle::CastleGen::preset(p.castle_plan.style, cs.size);
+                                    fresh.heading = cs.heading;
+                                    fresh.seed = cs.seed;
+                                    **cs = fresh;
+                                }
+                            }
+                        }
+                    }
+                    Step::Military => {
+                        clear_override(&mut p.military_plan.overrides, orig);
+                        if let Some(id) = maybe_id {
+                            if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+                                if let GeneratorKind::Military(mil) = &mut g.kind {
+                                    let mut fresh = dz_core::military::MilitaryGen::preset(p.military_plan.style, mil.size, mil.purpose);
+                                    fresh.seed = mil.seed;
+                                    **mil = fresh;
+                                }
+                            }
+                        }
+                    }
+                    Step::Camps => {
+                        clear_override(&mut p.camps_plan.overrides, orig);
+                        if let Some(id) = maybe_id {
+                            if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+                                if let GeneratorKind::SummerCamp(cp) = &mut g.kind {
+                                    let mut fresh = dz_core::camp::CampGen::preset(p.camps_plan.style);
+                                    fresh.seed = cp.seed;
+                                    **cp = fresh;
+                                }
+                            }
+                        }
+                    }
+                    Step::Caves => {
+                        clear_override(&mut p.digs.overrides, orig);
+                        if let Some(id) = maybe_id {
+                            if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+                                if let GeneratorKind::Underground(ug) = &mut g.kind {
+                                    let base = if ug.style == dz_core::underground::UndergroundStyle::Mine {
+                                        dz_core::underground::UndergroundGen::mine()
+                                    } else {
+                                        dz_core::underground::UndergroundGen::cave()
+                                    };
+                                    *ug = dz_core::underground::UndergroundGen { seed: ug.seed, ..base };
+                                }
+                            }
+                        }
+                    }
+                    Step::Buildings => {
+                        if let Some(places_id) = p.generator(Step::Places) {
+                            if let Some(GeneratorKind::Places(pg)) = w.generators.iter_mut().find(|g| g.id == places_id).map(|g| &mut g.kind) {
+                                if let Some(pl) = pg.places.iter_mut().find(|pl| Some(pl.id) == maybe_id) {
+                                    pl.settings = None;
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            });
+            app.planner.preview_key = None;
+        }
         None => {}
     }
 }
 
 /// The list of steps and the buttons for all of them.
-fn steps(app: &App, ui: &mut egui::Ui, states: &[State], act: &mut Option<Act>) {
+fn steps(app: &App, ui: &mut egui::Ui, plan: &Planner, states: &[State], act: &mut Option<Act>) {
+    let scope_badge = match &plan.general.target {
+        GenTarget::Map => String::new(),
+        GenTarget::Layer(l) => l.clone(),
+        GenTarget::Shape { layer, index } => format!("{layer} #{}", index + 1),
+        _ => String::new(),
+    };
+    if crate::theme::list_row(
+        ui,
+        app.planner.chosen.is_none(),
+        crate::icons::SLIDERS_HORIZONTAL,
+        crate::theme::pal().accent,
+        t("General"),
+        &scope_badge,
+    )
+    .clicked()
+    {
+        *act = Some(Act::General);
+    }
+    ui.add_space(4.0);
+    ui.separator();
+    ui.add_space(4.0);
     let running = app.planner.run.as_ref();
     let mut part = None;
     for (k, s) in Step::ALL.into_iter().enumerate() {
@@ -764,6 +921,85 @@ fn steps(app: &App, ui: &mut egui::Ui, states: &[State], act: &mut Option<Act>) 
     if left.len() < all.len() && ui.add_enabled(free, egui::Button::new(crate::icons::with(crate::icons::ARROWS_CLOCKWISE, &t("Generate all again"))).min_size(egui::vec2(ui.available_width(), 24.0))).clicked() { *act = Some(Act::Make(all)); }
 }
 
+fn general_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    ui.strong(crate::icons::with(crate::icons::SLIDERS_HORIZONTAL, &t("General")));
+    ui.add(egui::Label::new(egui::RichText::new(t("Makes a whole map step by step with the generators of the editor. Choose whether the planner works on the whole map or only inside a shape.")).color(crate::theme::pal().text_dim)).wrap());
+    ui.add_space(4.0);
+    ui.separator();
+
+    let mut cfg = plan.general.clone();
+    let (shape_layers, selected_shape, has_polys) = match app.doc.as_ref() {
+        Some(d) => {
+            let layers: Vec<String> = d.world.shape_layers.iter().map(|l| l.name.clone()).collect();
+            let sel = app
+                .shape
+                .selection
+                .iter()
+                .next()
+                .copied()
+                .and_then(|(l, s)| Some((d.world.shape_layers.get(l)?.name.clone(), s)));
+            let polys = matches!(cfg.target, GenTarget::Map) || !dz_core::planner::target_polygons(&d.world, &cfg.target).is_empty();
+            (layers, sel, polys)
+        }
+        None => (Vec::new(), None, true),
+    };
+    let shown = match &cfg.target {
+        GenTarget::Map => t("Whole map"),
+        GenTarget::Layer(l) => l.clone(),
+        GenTarget::Shape { layer, index } => format!("{layer} #{}", index + 1),
+        _ => t("Whole map"),
+    };
+    row(ui, &t("Works on"), |ui| {
+        egui::ComboBox::from_id_salt("planner_target")
+            .selected_text(shown)
+            .width(ui.available_width())
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut cfg.target, GenTarget::Map, t("Whole map"));
+                for l in &shape_layers {
+                    ui.selectable_value(&mut cfg.target, GenTarget::Layer(l.clone()), l);
+                }
+            });
+    });
+    if ui
+        .add_enabled(
+            selected_shape.is_some(),
+            egui::Button::new(t("Use selected shape")).min_size(egui::vec2(0.0, 24.0)),
+        )
+        .clicked()
+    {
+        if let Some((layer, index)) = selected_shape {
+            cfg.target = GenTarget::Shape { layer, index };
+        }
+    }
+    if !matches!(cfg.target, GenTarget::Map) {
+        if !has_polys {
+            ui.colored_label(
+                crate::theme::pal().warn,
+                t("The chosen target has no polygons yet. Draw a polygon on that layer or select a polygon shape."),
+            );
+        }
+        ui.add_space(4.0);
+        crate::theme::check_row(
+            ui,
+            &mut cfg.connect_outside,
+            &t("Connect roads and railways to existing ones outside the shape"),
+        )
+        .on_hover_text(t("When enabled, roads and railways built inside the shape can connect to nearby existing roads and tracks outside its border."));
+    }
+    if cfg != plan.general {
+        change(app, Some(t("Planner")), |p, w| {
+            p.general = cfg;
+            p.sync_targets(w);
+        });
+        app.planner.preview_key = None;
+        app.roads.forget_layout();
+        app.rails.forget_layout();
+    }
+    ui.add_space(8.0);
+    ui.weak(t("What every step made is a generator in the project and can be changed there as always."));
+}
+
 fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut Option<Act>) {
     ui.strong(crate::icons::with(icon(s), &t(s.name())));
     ui.add(egui::Label::new(egui::RichText::new(t(about_step(s))).color(crate::theme::pal().text_dim)).wrap());
@@ -773,50 +1009,31 @@ fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut
     ui.separator();
     match s {
         Step::Buildings => {
-            let Some(w) = world(app) else { return };
-            let towns = plan.towns(w);
-            if towns.is_empty() { ui.weak(t("Make the settlements first.")); return; }
-            ui.weak(t("Click a settlement to see its settings in the Details."));
-            for g in w.generators.iter().filter(|g| towns.contains(&g.id)) {
-                let GeneratorKind::Town(town) = &g.kind else { continue };
-                let built = if g.objects.is_empty() { String::new() } else { g.objects.len().to_string() };
-                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::HOUSE, crate::theme::pal().kind_generator, format!("{}  ·  {}", g.name, t(town.size.name())), &built).clicked() { *act = Some(Act::Open(g.id)); }
+            if world(app).is_none_or(|_| plan.generator(Step::Places).is_none()) {
+                ui.weak(t("Make the settlements first."));
+                return;
             }
+            multi_site_lists_and_editor(app, ui, s, plan, act);
         }
         Step::Airfields => {
             airfield_plan_settings(app, ui, plan);
-            let Some(w) = world(app) else { return };
-            for g in w.generators.iter().filter(|g| plan.airfield_plan.made.contains(&g.id)) {
-                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::AIRPLANE, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
-            }
+            multi_site_lists_and_editor(app, ui, s, plan, act);
         }
         Step::Castles => {
             castle_plan_settings(app, ui, plan);
-            let Some(w) = world(app) else { return };
-            for g in w.generators.iter().filter(|g| plan.castle_plan.made.contains(&g.id)) {
-                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::SHIELD, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
-            }
+            multi_site_lists_and_editor(app, ui, s, plan, act);
         }
         Step::Military => {
             military_plan_settings(app, ui, plan);
-            let Some(w) = world(app) else { return };
-            for g in w.generators.iter().filter(|g| plan.military_plan.made.contains(&g.id)) {
-                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::CROSSHAIR, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
-            }
+            multi_site_lists_and_editor(app, ui, s, plan, act);
         }
         Step::Camps => {
             camps_plan_settings(app, ui, plan);
-            let Some(w) = world(app) else { return };
-            for g in w.generators.iter().filter(|g| plan.camps_plan.made.contains(&g.id)) {
-                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::TENT, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
-            }
+            multi_site_lists_and_editor(app, ui, s, plan, act);
         }
         Step::Caves => {
             dig_settings(app, ui, plan);
-            let Some(w) = world(app) else { return };
-            for g in w.generators.iter().filter(|g| plan.digs.made.contains(&g.id)) {
-                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::SHOVEL, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
-            }
+            multi_site_lists_and_editor(app, ui, s, plan, act);
         }
         Step::Signs => crate::panels::town_sign_settings(app, ui),
         Step::Bake => {
@@ -842,6 +1059,430 @@ fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut
             super::step_details(app, ui, id, s);
         }
     }
+}
+
+/// Whether a generator belongs to the "On the map" list for step `s`.
+fn is_step_generator(g: &GeneratorInstance, s: Step) -> bool {
+    match s {
+        Step::Buildings => matches!(g.kind, GeneratorKind::Town(_)),
+        Step::Airfields => matches!(g.kind, GeneratorKind::Airfield(_)),
+        Step::Castles => matches!(g.kind, GeneratorKind::Castle(_)),
+        Step::Military => matches!(g.kind, GeneratorKind::Military(_)),
+        Step::Camps => matches!(g.kind, GeneratorKind::SummerCamp(_)),
+        Step::Caves => matches!(g.kind, GeneratorKind::Underground(_)),
+        _ => false,
+    }
+}
+
+fn made_list(plan: &Planner, s: Step) -> &[u64] {
+    match s {
+        Step::Airfields => &plan.airfield_plan.made,
+        Step::Castles => &plan.castle_plan.made,
+        Step::Military => &plan.military_plan.made,
+        Step::Camps => &plan.camps_plan.made,
+        Step::Caves => &plan.digs.made,
+        _ => &[],
+    }
+}
+
+fn edits_of(plan: &Planner, s: Step) -> &[SiteEdit] {
+    match s {
+        Step::Airfields => &plan.airfield_plan.edits,
+        Step::Castles => &plan.castle_plan.edits,
+        Step::Military => &plan.military_plan.edits,
+        Step::Camps => &plan.camps_plan.edits,
+        Step::Caves => &plan.digs.edits,
+        _ => &[],
+    }
+}
+
+fn has_override(plan: &Planner, s: Step, orig: [f32; 2]) -> bool {
+    match s {
+        Step::Airfields => find_override(&plan.airfield_plan.overrides, orig).is_some(),
+        Step::Castles => find_override(&plan.castle_plan.overrides, orig).is_some(),
+        Step::Military => find_override(&plan.military_plan.overrides, orig).is_some(),
+        Step::Camps => find_override(&plan.camps_plan.overrides, orig).is_some(),
+        Step::Caves => find_override(&plan.digs.overrides, orig).is_some(),
+        _ => false,
+    }
+}
+
+fn orig_for_existing(plan: &Planner, s: Step, pos: [f32; 2]) -> [f32; 2] {
+    let edits = edits_of(plan, s);
+    edits
+        .iter()
+        .find(|e| {
+            let cur = e.moved.unwrap_or(e.orig);
+            (cur[0] - pos[0]).hypot(cur[1] - pos[1]) <= 80.0
+        })
+        .or_else(|| edits.iter().find(|e| (e.orig[0] - pos[0]).hypot(e.orig[1] - pos[1]) <= 80.0))
+        .map(|e| e.orig)
+        .unwrap_or(pos)
+}
+
+fn is_existing_off(plan: &Planner, s: Step, pos: [f32; 2]) -> bool {
+    let edits = edits_of(plan, s);
+    edits
+        .iter()
+        .find(|e| {
+            let cur = e.moved.unwrap_or(e.orig);
+            (cur[0] - pos[0]).hypot(cur[1] - pos[1]) <= 80.0
+        })
+        .or_else(|| edits.iter().find(|e| (e.orig[0] - pos[0]).hypot(e.orig[1] - pos[1]) <= 80.0))
+        .is_some_and(|e| e.off)
+}
+
+fn generator_pos(w: &World, g: &GeneratorInstance) -> Option<[f32; 2]> {
+    match &g.target {
+        GenTarget::Point(p) => Some(*p),
+        GenTarget::Shape { layer, index } => w
+            .shape_layers
+            .iter()
+            .find(|l| l.name == *layer)
+            .and_then(|l| l.shapes.get(*index))
+            .and_then(|sh| sh.points.first().copied()),
+        _ => None,
+    }
+}
+
+fn fly_radius_of(s: Step) -> f32 {
+    match s {
+        Step::Airfields => 450.0,
+        Step::Buildings => 280.0,
+        Step::Military => 220.0,
+        Step::Castles | Step::Camps => 180.0,
+        _ => 150.0,
+    }
+}
+
+fn item_salt(s: Step, orig: [f32; 2]) -> u64 {
+    ((s as u64) << 56) ^ ((orig[0].to_bits() as u64) << 28) ^ (orig[1].to_bits() as u64)
+}
+
+/// Renders separate "On the map" and "Planned" lists plus an inline full generator editor
+/// for whichever item is selected.
+fn multi_site_lists_and_editor(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut Option<Act>) {
+    let pal = crate::theme::pal();
+    let made = made_list(plan, s);
+    let town_ids = if s == Step::Buildings { world(app).map(|w| plan.towns(w)).unwrap_or_default() } else { Vec::new() };
+    let existing_rows: Vec<(u64, String, String, Option<[f32; 2]>, bool, bool, bool)> = world(app)
+        .map(|w| {
+            w.generators
+                .iter()
+                .filter(|g| is_step_generator(g, s))
+                .map(|g| {
+                    let pos = generator_pos(w, g);
+                    let in_made = if s == Step::Buildings { town_ids.contains(&g.id) } else { made.contains(&g.id) };
+                    let off = in_made && s != Step::Buildings && pos.is_some_and(|p| is_existing_off(plan, s, p));
+                    let custom = in_made && s != Step::Buildings && pos.is_some_and(|p| has_override(plan, s, orig_for_existing(plan, s, p)));
+                    let meta = if !g.objects.is_empty() {
+                        g.objects.len().to_string()
+                    } else if custom {
+                        t("Custom")
+                    } else if !in_made {
+                        t("Manual")
+                    } else {
+                        String::new()
+                    };
+                    (g.id, g.name.clone(), meta, pos, in_made, off, custom)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let existing_made_positions: Vec<[f32; 2]> = existing_rows
+        .iter()
+        .filter(|r| r.4)
+        .filter_map(|r| r.3)
+        .collect();
+
+    // Planned items for this step.
+    #[derive(Clone)]
+    struct PlannedRow {
+        label: String,
+        meta: String,
+        pos: [f32; 2],
+        orig: [f32; 2],
+        off: bool,
+        place_id: Option<u64>,
+    }
+    let mut planned_rows: Vec<PlannedRow> = Vec::new();
+    let mut waiting = false;
+    if s == Step::Buildings {
+        if let Some(w) = world(app) {
+            if let Some(GeneratorKind::Places(pg)) = plan.generator(Step::Places).and_then(|id| w.generators.iter().find(|g| g.id == id)).map(|g| &g.kind) {
+                for pl in &pg.places {
+                    if pl.town.is_some() && w.generators.iter().any(|g| Some(g.id) == pl.town) {
+                        continue;
+                    }
+                    let custom = pl.settings.is_some();
+                    planned_rows.push(PlannedRow {
+                        label: pl.name.clone(),
+                        meta: if custom { t("Custom") } else { t(pl.size.name()) },
+                        pos: pl.pos,
+                        orig: pl.pos,
+                        off: pl.off,
+                        place_id: Some(pl.id),
+                    });
+                }
+            }
+        }
+    } else {
+        waiting = app.planner.preview_waiting.as_ref().is_some_and(|w| w.0 == s);
+        if let Some(SitePreview::Sites(ps, items)) = &app.planner.preview {
+            if *ps == s {
+                for it in items {
+                    let already_on_map = !it.off
+                        && existing_made_positions.iter().any(|ep| {
+                            (ep[0] - it.pos[0]).hypot(ep[1] - it.pos[1]) <= 80.0
+                                || (ep[0] - it.orig[0]).hypot(ep[1] - it.orig[1]) <= 80.0
+                        });
+                    if already_on_map {
+                        continue;
+                    }
+                    let custom = has_override(plan, s, it.orig);
+                    planned_rows.push(PlannedRow {
+                        label: it.label.clone(),
+                        meta: if custom { t("Custom") } else { it.subtitle.clone() },
+                        pos: it.pos,
+                        orig: it.orig,
+                        off: it.off,
+                        place_id: None,
+                    });
+                }
+            }
+        }
+    }
+
+    ui.add_space(4.0);
+    // 1. On the map
+    let existing_badge = existing_rows.len().to_string();
+    crate::theme::section_badge(ui, &t("On the map"), !existing_rows.is_empty(), Some((&existing_badge, pal.accent)), |ui| {
+        if existing_rows.is_empty() {
+            ui.weak(t("None on the map yet."));
+        } else {
+            let can_run = app.task.is_none() && !at_work(app);
+            for (id, name, meta, pos, in_made, off, _custom) in &existing_rows {
+                let selected = app.planner.selected_item == Some(SelectedItem::Existing(*id));
+                ui.push_id(("on_map", *id), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        if *in_made && s != Step::Buildings {
+                            let eye = if *off { crate::icons::EYE_SLASH } else { crate::icons::EYE };
+                            let tip = if *off { t("Left out. Click to bring it back.") } else { t("Click to leave it out.") };
+                            if ui.small_button(eye).on_hover_text(tip).clicked() {
+                                *act = Some(Act::ToggleExisting(s, *id));
+                            }
+                        }
+                        let tint = if *off { pal.text_dim } else { pal.kind_generator };
+                        let text = if *off { egui::RichText::new(name).color(pal.text_dim) } else { egui::RichText::new(name) };
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add_enabled(can_run, egui::Button::new(crate::icons::PLAY).small()).on_hover_text(t("Generate this item")).clicked() {
+                                *act = Some(Act::RunOne(*id));
+                            }
+                            if let Some(p) = *pos {
+                                if ui.small_button(crate::icons::CROSSHAIR).on_hover_text(t("Show on the map")).clicked() {
+                                    *act = Some(Act::FlyTo(p, fly_radius_of(s)));
+                                }
+                            }
+                            if crate::theme::list_row(ui, selected, icon(s), tint, text, meta).on_hover_text(t("Click an item to edit its full generator settings.")).clicked() {
+                                *act = Some(Act::SelectItem(if selected { None } else { Some(SelectedItem::Existing(*id)) }));
+                            }
+                        });
+                    });
+                });
+            }
+        }
+    });
+
+    // 2. Planned
+    let planned_badge = planned_rows.len().to_string();
+    crate::theme::section_badge(ui, &t("Planned"), !planned_rows.is_empty() || waiting, Some((&planned_badge, pal.text_dim)), |ui| {
+        if waiting && planned_rows.is_empty() {
+            ui.weak(t("Finding sites..."));
+        } else if planned_rows.is_empty() {
+            ui.weak(t("No additional planned items."));
+        } else {
+            for row in &planned_rows {
+                let sel_key = if let Some(pid) = row.place_id {
+                    SelectedItem::PlannedPlace(pid)
+                } else {
+                    SelectedItem::Planned(s, row.orig)
+                };
+                let selected = app.planner.selected_item == Some(sel_key.clone());
+                let salt = row.place_id.unwrap_or_else(|| item_salt(s, row.orig));
+                ui.push_id(("planned", salt), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        if row.place_id.is_none() {
+                            let eye = if row.off { crate::icons::EYE_SLASH } else { crate::icons::EYE };
+                            let tip = if row.off { t("Left out. Click to bring it back.") } else { t("Click to leave it out.") };
+                            if ui.small_button(eye).on_hover_text(tip).clicked() {
+                                *act = Some(Act::TogglePlanned(s, row.orig));
+                            }
+                        }
+                        let tint = if row.off { pal.text_dim } else { pal.accent };
+                        let text = if row.off { egui::RichText::new(&row.label).color(pal.text_dim) } else { egui::RichText::new(&row.label) };
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button(crate::icons::CROSSHAIR).on_hover_text(t("Show on the map")).clicked() {
+                                *act = Some(Act::FlyTo(row.pos, fly_radius_of(s)));
+                            }
+                            if crate::theme::list_row(ui, selected, icon(s), tint, text, &row.meta).on_hover_text(t("Click an item to edit its full generator settings.")).clicked() {
+                                *act = Some(Act::SelectItem(if selected { None } else { Some(sel_key) }));
+                            }
+                        });
+                    });
+                });
+            }
+        }
+    });
+
+    // 3. Inline full generator settings editor for the selected item
+    let Some(sel) = app.planner.selected_item.clone() else { return };
+    let matches_step = match &sel {
+        SelectedItem::Existing(id) => world(app).and_then(|w| w.generators.iter().find(|g| g.id == *id)).is_some_and(|g| is_step_generator(g, s)),
+        SelectedItem::Planned(ps, _) => *ps == s,
+        SelectedItem::PlannedPlace(_) => s == Step::Buildings,
+    };
+    if !matches_step {
+        return;
+    }
+
+    ui.add_space(6.0);
+    egui::Frame::NONE
+        .fill(pal.plate)
+        .corner_radius(egui::CornerRadius::same(crate::theme::round().card as u8))
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| match sel {
+            SelectedItem::Existing(id) => {
+                let Some((name, mut kind, pos, in_made)) = world(app).and_then(|w| {
+                    let g = w.generators.iter().find(|g| g.id == id)?;
+                    let pos = generator_pos(w, g);
+                    let in_made = if s == Step::Buildings { town_ids.contains(&g.id) } else { made.contains(&g.id) };
+                    Some((g.name.clone(), g.kind.clone(), pos, in_made))
+                }) else { return };
+                let orig = pos.map(|p| orig_for_existing(plan, s, p)).unwrap_or([0.0; 2]);
+                let custom = in_made && s != Step::Buildings && pos.is_some() && has_override(plan, s, orig);
+                ui.horizontal(|ui| {
+                    ui.strong(crate::icons::with(icon(s), &name));
+                    ui.weak(format!("· {}", t("On the map")));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(crate::icons::X).on_hover_text(t("Close")).clicked() {
+                            *act = Some(Act::SelectItem(None));
+                        }
+                        if custom && ui.small_button(crate::icons::ARROW_COUNTER_CLOCKWISE).on_hover_text(t("Reset custom settings")).clicked() {
+                            *act = Some(Act::ResetOverride(s, orig, Some(id)));
+                        }
+                    });
+                });
+                ui.separator();
+                let changed = ui.push_id(("edit_existing", id), |ui| super::edit_kind_inline(app, ui, &mut kind, Some(id))).inner;
+                if changed {
+                    if let Some(d) = &mut app.doc {
+                        if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) {
+                            g.kind = kind;
+                        }
+                        dz_core::planner::sync_edited_generator(&mut d.world, id);
+                        d.history.revision += 1;
+                    }
+                    app.planner.preview_key = None;
+                }
+            }
+            SelectedItem::Planned(ps, orig) => {
+                let Some((label, default_kind)) = (match &app.planner.preview {
+                    Some(SitePreview::Sites(pps, items)) if *pps == ps => items
+                        .iter()
+                        .find(|it| (it.orig[0] - orig[0]).hypot(it.orig[1] - orig[1]) <= 80.0)
+                        .map(|it| (it.label.clone(), it.default_kind.clone())),
+                    _ => None,
+                }) else { return };
+                let mut kind = match ps {
+                    Step::Airfields => find_override(&plan.airfield_plan.overrides, orig)
+                        .map(|o| GeneratorKind::Airfield(Box::new(o.settings.clone())))
+                        .unwrap_or(default_kind),
+                    Step::Castles => find_override(&plan.castle_plan.overrides, orig)
+                        .map(|o| GeneratorKind::Castle(Box::new(o.settings.clone())))
+                        .unwrap_or(default_kind),
+                    Step::Military => find_override(&plan.military_plan.overrides, orig)
+                        .map(|o| GeneratorKind::Military(Box::new(o.settings.clone())))
+                        .unwrap_or(default_kind),
+                    Step::Camps => find_override(&plan.camps_plan.overrides, orig)
+                        .map(|o| GeneratorKind::SummerCamp(Box::new(o.settings.clone())))
+                        .unwrap_or(default_kind),
+                    Step::Caves => find_override(&plan.digs.overrides, orig)
+                        .map(|o| GeneratorKind::Underground(o.settings.clone()))
+                        .unwrap_or(default_kind),
+                    _ => default_kind,
+                };
+                let custom = has_override(plan, ps, orig);
+                ui.horizontal(|ui| {
+                    ui.strong(crate::icons::with(icon(ps), &label));
+                    ui.weak(format!("· {}", t("Planned")));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(crate::icons::X).on_hover_text(t("Close")).clicked() {
+                            *act = Some(Act::SelectItem(None));
+                        }
+                        if custom && ui.small_button(crate::icons::ARROW_COUNTER_CLOCKWISE).on_hover_text(t("Reset custom settings")).clicked() {
+                            *act = Some(Act::ResetOverride(ps, orig, None));
+                        }
+                    });
+                });
+                ui.separator();
+                let salt = item_salt(ps, orig);
+                let changed = ui.push_id(("edit_planned", salt), |ui| super::edit_kind_inline(app, ui, &mut kind, None)).inner;
+                if changed {
+                    change(app, None, |p, _| match (ps, kind) {
+                        (Step::Airfields, GeneratorKind::Airfield(af)) => set_override(&mut p.airfield_plan.overrides, orig, None, *af),
+                        (Step::Castles, GeneratorKind::Castle(cs)) => set_override(&mut p.castle_plan.overrides, orig, None, *cs),
+                        (Step::Military, GeneratorKind::Military(mil)) => set_override(&mut p.military_plan.overrides, orig, None, *mil),
+                        (Step::Camps, GeneratorKind::SummerCamp(cp)) => set_override(&mut p.camps_plan.overrides, orig, None, *cp),
+                        (Step::Caves, GeneratorKind::Underground(ug)) => set_override(&mut p.digs.overrides, orig, None, ug),
+                        _ => {}
+                    });
+                    app.planner.preview_key = None;
+                }
+            }
+            SelectedItem::PlannedPlace(place_id) => {
+                let Some(places_id) = plan.generator(Step::Places) else { return };
+                let Some((label, mut town, custom)) = world(app).and_then(|w| {
+                    let GeneratorKind::Places(pg) = &w.generators.iter().find(|g| g.id == places_id)?.kind else { return None };
+                    let pl = pg.places.iter().find(|pl| pl.id == place_id)?;
+                    let custom = pl.settings.is_some();
+                    let town = pl.settings.clone().map(|b| *b).unwrap_or_else(|| dz_core::town::TownGen::preset(pg.region, pl.size));
+                    Some((pl.name.clone(), town, custom))
+                }) else { return };
+                ui.horizontal(|ui| {
+                    ui.strong(crate::icons::with(icon(Step::Buildings), &label));
+                    ui.weak(format!("· {}", t("Planned")));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(crate::icons::X).on_hover_text(t("Close")).clicked() {
+                            *act = Some(Act::SelectItem(None));
+                        }
+                        if custom && ui.small_button(crate::icons::ARROW_COUNTER_CLOCKWISE).on_hover_text(t("Reset custom settings")).clicked() {
+                            *act = Some(Act::ResetOverride(Step::Buildings, [0.0; 2], Some(place_id)));
+                        }
+                    });
+                });
+                ui.separator();
+                let mut kind = GeneratorKind::Town(Box::new(town));
+                let changed = ui.push_id(("edit_planned_place", place_id), |ui| super::edit_kind_inline(app, ui, &mut kind, None)).inner;
+                if changed {
+                    if let GeneratorKind::Town(t) = kind {
+                        town = *t;
+                        if let Some(d) = &mut app.doc {
+                            if let Some(GeneratorKind::Places(pg)) = d.world.generators.iter_mut().find(|g| g.id == places_id).map(|g| &mut g.kind) {
+                                if let Some(pl) = pg.places.iter_mut().find(|pl| pl.id == place_id) {
+                                    pl.size = town.size;
+                                    pl.kept = true;
+                                    pl.settings = Some(Box::new(town));
+                                }
+                            }
+                            d.history.revision += 1;
+                        }
+                    }
+                }
+            }
+        });
 }
 
 /// Where the fields go; how they look is up to their generator.
@@ -1021,9 +1662,9 @@ pub fn script(app: &mut App, arg: &str) {
             let left = world(app).map(|w| plan_of(w).left(w)).unwrap_or_default();
             start(app, if steps.is_empty() { left } else { steps });
             if let Dialog::BiomeLayers(d) = &app.dialog {
-                let (target, add) = (d.target.clone(), d.items.iter().filter(|i| i.2).map(|i| i.0.clone()).collect());
+                let (target, add) = (d.target.clone(), d.items.iter().filter(|i| i.exists).map(|i| i.missing.clone()).collect());
                 app.dialog = Dialog::None;
-                finish_biome_apply(app, target, add);
+                finish_biome_apply(app, target, add, Vec::new());
             }
         }
         _ => {
@@ -1129,7 +1770,11 @@ pub fn keep_preview(app: &mut App) {
         else {
             return;
         };
-        let places = dz_core::places::everywhere(&d.world);
+        let area = p.area_polygons(&d.world);
+        let places: Vec<_> = dz_core::places::everywhere(&d.world)
+            .into_iter()
+            .filter(|st| dz_core::planner::in_polygons(&area, st.pos))
+            .collect();
         let size_m = d.world.meta.size_m();
         let (lines, stations) = dz_core::power_net::preview(&places, size_m, pn);
         app.planner.preview_key = Some((s, key));
@@ -1170,90 +1815,152 @@ pub fn keep_preview(app: &mut App) {
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
-                .map(|(i, st)| PreviewSite {
-                    label: format!(
-                        "{} {}",
-                        if st.kind == dz_core::airfield::AirfieldKind::Military { "Mil. airfield" } else { "Airfield" },
-                        i + 1
-                    ),
-                    pos: st.pos,
-                    orig: st.orig,
-                    outline: st.outline(95.0, 28.0),
-                    line: None,
-                    off: st.off,
-                    color: egui::Color32::from_rgb(95, 200, 255),
+                .map(|(i, st)| {
+                    let default_kind = if let Some(ov) = find_override(&p.airfield_plan.overrides, st.orig) {
+                        GeneratorKind::Airfield(Box::new(ov.settings.clone()))
+                    } else {
+                        let mut af = dz_core::airfield::AirfieldGen::preset(st.kind, p.airfield_plan.style, st.size);
+                        af.seed = st.seed;
+                        af.heading = Some(st.heading);
+                        GeneratorKind::Airfield(Box::new(af))
+                    };
+                    PreviewSite {
+                        label: format!(
+                            "{} {}",
+                            if st.kind == dz_core::airfield::AirfieldKind::Military { "Mil. airfield" } else { "Airfield" },
+                            i + 1
+                        ),
+                        subtitle: format!("{:.0} m", st.length),
+                        pos: st.pos,
+                        orig: st.orig,
+                        outline: st.outline(95.0, 28.0),
+                        line: None,
+                        off: st.off,
+                        color: egui::Color32::from_rgb(95, 200, 255),
+                        default_kind,
+                    }
                 })
                 .collect(),
             Step::Castles => castles::sites(&land, &p.castle_plan, &job)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
-                .map(|(i, st)| PreviewSite {
-                    label: format!(
-                        "{} {}",
-                        match st.size {
-                            dz_core::castle::CastleSize::Citadel => "Citadel",
-                            dz_core::castle::CastleSize::Keep => "Castle",
-                            dz_core::castle::CastleSize::Ruin => "Ruin",
-                        },
-                        i + 1
-                    ),
-                    pos: st.pos,
-                    orig: st.orig,
-                    outline: st.outline(),
-                    line: None,
-                    off: st.off,
-                    color: egui::Color32::from_rgb(235, 190, 95),
+                .map(|(i, st)| {
+                    let default_kind = if let Some(ov) = find_override(&p.castle_plan.overrides, st.orig) {
+                        GeneratorKind::Castle(Box::new(ov.settings.clone()))
+                    } else {
+                        let mut cs = dz_core::castle::CastleGen::preset(p.castle_plan.style, st.size);
+                        cs.seed = p.castle_plan.seed.wrapping_mul(37).wrapping_add(i as u64 + 1);
+                        cs.heading = Some(st.heading);
+                        GeneratorKind::Castle(Box::new(cs))
+                    };
+                    PreviewSite {
+                        label: format!(
+                            "{} {}",
+                            match st.size {
+                                dz_core::castle::CastleSize::Citadel => "Citadel",
+                                dz_core::castle::CastleSize::Keep => "Castle",
+                                dz_core::castle::CastleSize::Ruin => "Ruin",
+                            },
+                            i + 1
+                        ),
+                        subtitle: t(st.size.name()),
+                        pos: st.pos,
+                        orig: st.orig,
+                        outline: st.outline(),
+                        line: None,
+                        off: st.off,
+                        color: egui::Color32::from_rgb(235, 190, 95),
+                        default_kind,
+                    }
                 })
                 .collect(),
             Step::Military => military::sites(&land, &p.military_plan, &job)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
-                .map(|(i, st)| PreviewSite {
-                    label: format!(
-                        "{} {}",
-                        match st.size {
-                            dz_core::military::MilitarySize::Complex => "Mil. complex",
-                            dz_core::military::MilitarySize::Base => "Mil. base",
-                            dz_core::military::MilitarySize::Outpost => "Outpost",
-                        },
-                        i + 1
-                    ),
-                    pos: st.pos,
-                    orig: st.orig,
-                    outline: st.outline(),
-                    line: None,
-                    off: st.off,
-                    color: egui::Color32::from_rgb(130, 210, 120),
+                .map(|(i, st)| {
+                    let default_kind = if let Some(ov) = find_override(&p.military_plan.overrides, st.orig) {
+                        GeneratorKind::Military(Box::new(ov.settings.clone()))
+                    } else {
+                        let mut mil = dz_core::military::MilitaryGen::preset(p.military_plan.style, st.size, st.purpose);
+                        mil.seed = st.seed;
+                        GeneratorKind::Military(Box::new(mil))
+                    };
+                    PreviewSite {
+                        label: format!(
+                            "{} {}",
+                            match st.size {
+                                dz_core::military::MilitarySize::Complex => "Mil. complex",
+                                dz_core::military::MilitarySize::Base => "Mil. base",
+                                dz_core::military::MilitarySize::Outpost => "Outpost",
+                            },
+                            i + 1
+                        ),
+                        subtitle: t(st.size.name()),
+                        pos: st.pos,
+                        orig: st.orig,
+                        outline: st.outline(),
+                        line: None,
+                        off: st.off,
+                        color: egui::Color32::from_rgb(130, 210, 120),
+                        default_kind,
+                    }
                 })
                 .collect(),
             Step::Camps => camps::sites(&land, &p.camps_plan, &job)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
-                .map(|(i, st)| PreviewSite {
-                    label: format!("Camp {}", i + 1),
-                    pos: st.pos,
-                    orig: st.orig,
-                    outline: st.outline(),
-                    line: None,
-                    off: st.off,
-                    color: egui::Color32::from_rgb(255, 155, 85),
+                .map(|(i, st)| {
+                    let default_kind = if let Some(ov) = find_override(&p.camps_plan.overrides, st.orig) {
+                        GeneratorKind::SummerCamp(Box::new(ov.settings.clone()))
+                    } else {
+                        let mut cp = dz_core::camp::CampGen::preset(p.camps_plan.style);
+                        cp.seed = st.seed;
+                        GeneratorKind::SummerCamp(Box::new(cp))
+                    };
+                    PreviewSite {
+                        label: format!("Camp {}", i + 1),
+                        subtitle: format!("{:.0} m", st.radius),
+                        pos: st.pos,
+                        orig: st.orig,
+                        outline: st.outline(),
+                        line: None,
+                        off: st.off,
+                        color: egui::Color32::from_rgb(255, 155, 85),
+                        default_kind,
+                    }
                 })
                 .collect(),
             Step::Caves => digs::sites(&land, &p.digs, &job)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
-                .map(|(i, st)| PreviewSite {
-                    label: format!("{} {}", if st.mine { "Mine" } else { "Cave" }, i + 1),
-                    pos: st.line[0],
-                    orig: st.orig,
-                    outline: Vec::new(),
-                    line: Some(st.line),
-                    off: st.off,
-                    color: egui::Color32::from_rgb(195, 155, 255),
+                .map(|(i, st)| {
+                    let len: f32 = st.line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+                    let default_kind = if let Some(ov) = find_override(&p.digs.overrides, st.orig) {
+                        GeneratorKind::Underground(ov.settings.clone())
+                    } else {
+                        let seed = (p.digs.seed as u32).wrapping_mul(31).wrapping_add(i as u32 + 1);
+                        let base = if st.mine {
+                            dz_core::underground::UndergroundGen::mine()
+                        } else {
+                            dz_core::underground::UndergroundGen::cave()
+                        };
+                        GeneratorKind::Underground(dz_core::underground::UndergroundGen { seed, ..base })
+                    };
+                    PreviewSite {
+                        label: format!("{} {}", if st.mine { "Mine" } else { "Cave" }, i + 1),
+                        subtitle: format!("{:.0} m", len),
+                        pos: st.line[0],
+                        orig: st.orig,
+                        outline: Vec::new(),
+                        line: Some(st.line),
+                        off: st.off,
+                        color: egui::Color32::from_rgb(195, 155, 255),
+                        default_kind,
+                    }
                 })
                 .collect(),
             _ => Vec::new(),

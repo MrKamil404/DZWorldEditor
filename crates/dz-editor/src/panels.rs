@@ -7165,43 +7165,104 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
         Dialog::BiomeLayers(dlg) => {
             let target = dlg.target.clone();
             let name = dlg.name.clone();
-            let mut apply_add: Option<Vec<dz_core::biomes::MissingSurface>> = None;
+            let mut apply_choice: Option<(Vec<dz_core::biomes::MissingSurface>, Vec<(String, String)>)> = None;
+            let mut cancelled = false;
+            let layer_names: Vec<String> = app
+                .doc
+                .as_ref()
+                .map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect())
+                .unwrap_or_default();
+            let layer_pics: Vec<Option<egui::TextureId>> = app
+                .layer_thumbs
+                .iter()
+                .map(|t| t.as_ref().map(|t| t.id()))
+                .collect();
             egui::Window::new(t("Missing surface layers"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.set_max_width(440.0);
+                    ui.set_min_width(480.0);
+                    ui.set_max_width(580.0);
                     ui.label(tf("{0} uses surface layers that are not in this project. Choose which ones to add:", &[&name]));
                     ui.add_space(6.0);
-                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| for (ms, checked, exists) in &mut dlg.items {
-                        ui.horizontal(|ui| {
-                            ui.add_enabled_ui(*exists, |ui| {
-                                ui.checkbox(checked, format!("{}  ({})", t(&ms.role), ms.name)).on_hover_text(&ms.material);
+                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                        for (i, item) in dlg.items.iter_mut().enumerate() {
+                            ui.horizontal(|ui| {
+                                let can_add = item.exists && item.replace.is_empty();
+                                ui.add_enabled_ui(can_add, |ui| {
+                                    ui.checkbox(&mut item.add, format!("{}  ({})", t(&item.missing.role), item.missing.name))
+                                        .on_hover_text(&item.missing.material);
+                                });
+                                if !item.exists && item.replace.is_empty() {
+                                    ui.weak(t("(not found on the work drive)"));
+                                }
+                                if !layer_names.is_empty() {
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let before = item.replace.clone();
+                                        let picked = crate::theme::surface_pick(
+                                            ui,
+                                            ("biome_replace", i),
+                                            &mut item.replace,
+                                            Some((String::new(), t("Add new"))),
+                                            &layer_names,
+                                            &layer_pics,
+                                            |_, n| n.to_string(),
+                                            175.0,
+                                        );
+                                        if picked && !item.replace.is_empty() && before != item.replace {
+                                            item.add = false;
+                                        }
+                                        ui.weak(t("Replace with")).on_hover_text(t("Use an existing surface layer from this project instead of adding a new one."));
+                                    });
+                                }
                             });
-                            if !*exists {
-                                ui.weak(t("(not found on the work drive)"));
-                            }
-                        });
+                        }
                     });
                     ui.add_space(8.0);
-                    let any_checked = dlg.items.iter().any(|(_, c, e)| *c && *e);
+                    let any_action = dlg.items.iter().any(|it| (it.add && it.exists && it.replace.is_empty()) || !it.replace.is_empty());
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(any_checked, egui::Button::new(t("Add selected and apply"))).clicked() {
-                            apply_add = Some(dlg.items.iter().filter(|(_, c, e)| *c && *e).map(|(ms, _, _)| ms.clone()).collect());
+                        if ui.add_enabled(any_action, egui::Button::new(t("Apply selected")).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                            let to_add = dlg
+                                .items
+                                .iter()
+                                .filter(|it| it.add && it.exists && it.replace.is_empty())
+                                .map(|it| it.missing.clone())
+                                .collect();
+                            let remaps = dlg
+                                .items
+                                .iter()
+                                .filter(|it| !it.replace.is_empty())
+                                .map(|it| (it.missing.material.clone(), it.replace.clone()))
+                                .collect();
+                            apply_choice = Some((to_add, remaps));
                             close = true;
                         }
-                        if ui.button(t("Apply without adding")).clicked() {
-                            apply_add = Some(Vec::new());
+                        if ui.add(egui::Button::new(t("Apply without adding")).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                            apply_choice = Some((Vec::new(), Vec::new()));
                             close = true;
                         }
-                        if ui.button(t("Cancel")).clicked() {
+                        if ui.add(egui::Button::new(t("Cancel")).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                            cancelled = true;
                             close = true;
                         }
                     });
                 });
-            if let Some(to_add) = apply_add {
-                crate::library_ui::finish_biome_apply(app, target, to_add);
+            if cancelled {
+                match target {
+                    crate::app::BiomeApplyTarget::Plan(_) => crate::library_ui::planner_ui::stop(app),
+                    crate::app::BiomeApplyTarget::PlantFloors => {
+                        app.plant_floor_models.clear();
+                        app.plant_floor_remaps.clear();
+                    }
+                    _ => {
+                        if crate::library_ui::planner_ui::at_work(app) {
+                            crate::library_ui::planner_ui::stop(app);
+                        }
+                    }
+                }
+            } else if let Some((to_add, remaps)) = apply_choice {
+                crate::library_ui::finish_biome_apply(app, target, to_add, remaps);
             }
         }
         Dialog::ConvertToBrush { kind, id, name } => {

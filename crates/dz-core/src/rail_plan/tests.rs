@@ -37,6 +37,8 @@ fn flat_survey(island: bool) -> RailSurvey {
         net: RoadNet::default(),
         water: crate::gen::InlandWater::default(),
         buildings: Vec::new(),
+        area: Vec::new(),
+        connect_outside: true,
     }
 }
 
@@ -169,6 +171,8 @@ fn two_landmasses_both_get_railways_and_stations() {
         net: RoadNet::default(),
         water: crate::gen::InlandWater::default(),
         buildings: Vec::new(),
+        area: Vec::new(),
+        connect_outside: true,
     };
     let g = RailwaysGen {
         cities: true,

@@ -30,6 +30,15 @@ pub struct Roads {
     pressed: Option<egui::Pos2>,
 }
 
+impl Roads {
+    pub fn forget_layout(&mut self) {
+        self.waiting = None;
+        self.laid = None;
+        self.failed = None;
+        self.looked = None;
+    }
+}
+
 /// A network laid out last.
 struct Laid {
     id: u64,

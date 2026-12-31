@@ -151,6 +151,33 @@ impl KindFloors {
         }
         Some(if conifer { &self.conifer } else { &self.broadleaf })
     }
+
+    /// Replaces any unresolved [`SurfaceRef`] whose material matches a `(material, layer_name)`
+    /// entry in `remaps` with the index of that existing layer in `layers`.
+    pub fn remap(&mut self, layers: &[SurfaceLayer], remaps: &std::collections::HashMap<String, String>) {
+        if remaps.is_empty() {
+            return;
+        }
+        let apply = |slot: &mut Result<usize, SurfaceRef>| {
+            if let Err(s) = slot {
+                let key = s.material.to_ascii_lowercase();
+                if let Some(name) = remaps.get(&key) {
+                    if let Some(idx) = layers.iter().position(|l| l.name.eq_ignore_ascii_case(name)) {
+                        *slot = Ok(idx);
+                    }
+                }
+            }
+        };
+        apply(&mut self.conifer);
+        apply(&mut self.broadleaf);
+        if let Some(orig) = &mut self.by_origin {
+            for pair in [&mut orig.chernarus, &mut orig.livonia, &mut orig.sakhal, &mut orig.takistan] {
+                apply(&mut pair.0);
+                apply(&mut pair.1);
+            }
+            apply(&mut orig.sakhal_snow);
+        }
+    }
 }
 
 /// Map style of forest floors chosen when assigning floors to all plants at once.

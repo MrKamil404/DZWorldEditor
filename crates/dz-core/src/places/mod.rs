@@ -46,11 +46,14 @@ pub struct Place {
     /// The key point written for it: its name and where it lies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<(String, f32, f32)>,
+    /// Custom town generator settings edited before the town generator is created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Box<TownGen>>,
 }
 
 impl Default for Place {
     fn default() -> Self {
-        Self { id: 0, name: String::new(), pos: [0.0; 2], size: TownSize::Village, kept: false, off: false, town: None, label: None }
+        Self { id: 0, name: String::new(), pos: [0.0; 2], size: TownSize::Village, kept: false, off: false, town: None, label: None, settings: None }
     }
 }
 
@@ -178,9 +181,25 @@ impl PlacesGen {
     }
 
     /// Sets how many places there are by how much land the map has.
+    /// Counts suitable for the map's dry land, or for the given polygon area when non-empty.
     pub fn fit_counts(&mut self, w: &World) {
+        self.fit_counts_in(w, &[]);
+    }
+
+    pub fn fit_counts_in(&mut self, w: &World, area: &[Vec<[f32; 2]>]) {
         let cell = w.height.cell;
-        let km2 = w.height.data.iter().filter(|h| **h > w.meta.sea_level).count() as f32 * cell * cell / 1e6;
+        let cols = w.height.cols;
+        let dry = w.height.data.iter().enumerate().filter(|(k, h)| {
+            if **h <= w.meta.sea_level {
+                return false;
+            }
+            if area.is_empty() {
+                return true;
+            }
+            let p = [(k % cols) as f32 * cell, (k / cols) as f32 * cell];
+            crate::planner::in_polygons(area, p)
+        }).count();
+        let km2 = dry as f32 * cell * cell / 1e6;
         let of = |per_100: f32| (km2 * per_100 / 100.0).round() as u32;
         (self.cities, self.towns, self.villages, self.hamlets) = (of(1.0), of(4.0).max(u32::from(km2 > 12.0)), of(16.0).max(1), of(7.0));
     }
@@ -254,6 +273,8 @@ pub struct Survey {
     standing: Vec<Standing>,
     /// The texts of the key points.
     texts: Vec<String>,
+    /// Optional shape polygons restricting where places may be chosen.
+    pub area: Vec<Vec<[f32; 2]>>,
 }
 
 impl Survey {
@@ -264,12 +285,16 @@ impl Survey {
         // Rivers with water of their own are known by their course.
         marks.water_points.extend(w.generators.iter().flat_map(|g| &g.courses).flat_map(|c| c.points.iter().map(|p| [p[0], p[1]])));
         let mut texts: Vec<String> = w.keypoints.iter().map(|k| k.text.clone()).collect();
-        if let Some(GeneratorKind::Places(g)) = id.and_then(|id| w.generators.iter().find(|g| g.id == id)).map(|g| &g.kind) {
+        let gen = id.and_then(|id| w.generators.iter().find(|g| g.id == id));
+        if let Some(GeneratorKind::Places(g)) = gen.map(|g| &g.kind) {
             texts.retain(|t| !g.places.iter().chain(&g.gone).any(|p| p.name == *t));
         }
+        let area = gen
+            .map(|g| crate::planner::target_polygons(w, &g.target))
+            .unwrap_or_default();
         // The land as it is without the ground levelled for places and roads.
         let built: Vec<u64> = w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Town(_)) || !g.routes.is_empty()).flat_map(|g| crate::owned::own_modifiers(w, g.id)).collect();
-        Self { height: w.land_without(&built), sea: w.meta.sea_level, marks, standing: standing(w, id), texts }
+        Self { height: w.land_without(&built), sea: w.meta.sea_level, marks, standing: standing(w, id), texts, area }
     }
 }
 
@@ -371,6 +396,7 @@ pub struct Put {
 pub fn put(w: &mut World, id: u64, chosen: Option<Chosen>) -> Put {
     let Some(GeneratorKind::Places(g)) = w.generators.iter().find(|g| g.id == id).map(|g| g.kind.clone()) else { return Put::default() };
     let mut g = *g;
+    let has_chosen = chosen.is_some();
     if let Some(c) = chosen {
         g.take(c);
     }
@@ -385,7 +411,8 @@ pub fn put(w: &mut World, id: u64, chosen: Option<Chosen>) -> Put {
         if p.off {
             gone.extend(p.town.take());
         } else if let Some((t, town, target)) = town {
-            if *target != GenTarget::Point(p.pos) || (town.size, town.region) != (p.size, g.region) {
+            let needs_renew = has_chosen && !p.kept && p.settings.is_none() && (town.size, town.region) != (p.size, g.region);
+            if *target != GenTarget::Point(p.pos) || needs_renew {
                 changed.push(t);
             }
         }
@@ -399,14 +426,21 @@ pub fn put(w: &mut World, id: u64, chosen: Option<Chosen>) -> Put {
                 x.name = p.name.clone();
                 x.target = GenTarget::Point(p.pos);
                 if let GeneratorKind::Town(t) = &mut x.kind {
-                    if (t.size, t.region) != (p.size, g.region) {
+                    if let Some(custom) = p.settings.take() {
+                        *t = custom;
+                    } else if has_chosen && !p.kept && (t.size, t.region) != (p.size, g.region) {
                         t.renew(g.region, p.size);
                     }
                 }
             }
             None => {
-                let mut t = TownGen::preset(g.region, p.size);
-                t.seed = (seed.wrapping_mul(6364136223846793005).wrapping_add(k as u64 * 7919 + 1) >> 20).max(1);
+                let t = if let Some(custom) = p.settings.take() {
+                    *custom
+                } else {
+                    let mut t = TownGen::preset(g.region, p.size);
+                    t.seed = (seed.wrapping_mul(6364136223846793005).wrapping_add(k as u64 * 7919 + 1) >> 20).max(1);
+                    t
+                };
                 let town = new_id();
                 w.generators.push(GeneratorInstance::new(town, p.name.clone(), GeneratorKind::Town(Box::new(t)), GenTarget::Point(p.pos)));
                 p.town = Some(town);

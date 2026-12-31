@@ -32,6 +32,15 @@ pub struct Rails {
     dragging_stop: Option<String>,
 }
 
+impl Rails {
+    pub fn forget_layout(&mut self) {
+        self.waiting = None;
+        self.laid = None;
+        self.failed = None;
+        self.looked = None;
+    }
+}
+
 struct Laid {
     id: u64,
     key: u64,

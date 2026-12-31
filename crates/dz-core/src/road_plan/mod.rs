@@ -293,6 +293,10 @@ pub struct Survey {
     pub water: crate::gen::InlandWater,
     /// The middle and half size of each building.
     pub buildings: Vec<([f32; 2], f32)>,
+    /// Optional shape polygons restricting the planner scope; empty means whole map.
+    pub area: Vec<Vec<[f32; 2]>>,
+    /// When `area` is non-empty, allow connecting to nearby existing roads outside the border.
+    pub connect_outside: bool,
 }
 
 impl Survey {
@@ -312,7 +316,15 @@ impl Survey {
         let classic = w.routes.iter().filter(|r| !own.routes.contains(&r.id) && r.motorway.is_none() && r.centerline.len() > 1 && !track(&r.family)).map(|r| Known { line: r.centerline.clone(), generated: false, half: half(&r.family) });
         let fast = |r: &crate::road_net::WholeRoad| net.edge(r.id).is_some_and(|e| e.motorway.is_some());
         let made = net.whole_roads().into_iter().filter(|r| r.line.len() > 1 && !track(&r.family) && !fast(r)).map(|r| Known { line: r.line, generated: true, half: half(&r.family) });
-        let roads = classic.chain(made).collect();
+        let area = id
+            .and_then(|id| w.generators.iter().find(|g| g.id == id))
+            .map(|g| crate::planner::target_polygons(w, &g.target))
+            .unwrap_or_default();
+        let connect_outside = w.meta.planner.as_ref().map_or(true, |p| p.general.connect_outside);
+        let mut roads: Vec<Known> = classic.chain(made).collect();
+        if !area.is_empty() && !connect_outside {
+            roads.retain(|r| r.line.iter().any(|p| crate::planner::in_polygons(&area, *p)));
+        }
         let mut motorways = viaduct::middles(&net, &Default::default());
         let mut under = viaduct::motorways(&net, &Default::default());
         for r in w.routes.iter().filter(|r| r.motorway.is_some() && !own.routes.contains(&r.id)) {
@@ -325,8 +337,12 @@ impl Survey {
             let i = db.get(path);
             (i.known && crate::check::is_house(path, &i)).then(|| ([o.x, o.z], (i.max[0] - i.min[0]).max(i.max[2] - i.min[2]) * 0.5 * o.scale))
         }).collect();
-        let stops = crate::places::everywhere(w).into_iter().map(|Standing { name, pos, radius, size }| Stop { name, pos, radius, size: Some(size) }).collect();
-        Survey { height, sea: w.meta.sea_level, stops, roads, motorways, under, net, water: crate::gen::InlandWater::of(w, db), buildings }
+        let stops = crate::places::everywhere(w)
+            .into_iter()
+            .filter(|st| crate::planner::in_polygons(&area, st.pos))
+            .map(|Standing { name, pos, radius, size }| Stop { name, pos, radius, size: Some(size) })
+            .collect();
+        Survey { height, sea: w.meta.sea_level, stops, roads, motorways, under, net, water: crate::gen::InlandWater::of(w, db), buildings, area, connect_outside }
     }
 }
 
@@ -356,6 +372,17 @@ pub fn layout_key(w: &World, id: u64, g: &RoadsGen) -> u64 {
     let water: usize = w.generators.iter().map(|g| g.ponds.len() + g.courses.len()).sum();
     let (removed, made) = w.generators.iter().find(|x| x.id == id).map_or((0, 0), |x| (x.removed.len(), own.objects.len()));
     (id, water, (w.objects.len() + removed).saturating_sub(made)).hash(&mut h);
+    if let Some(g_inst) = w.generators.iter().find(|x| x.id == id) {
+        let area = crate::planner::target_polygons(w, &g_inst.target);
+        for poly in &area {
+            poly.len().hash(&mut h);
+            for p in poly {
+                p[0].to_bits().hash(&mut h);
+                p[1].to_bits().hash(&mut h);
+            }
+        }
+    }
+    w.meta.planner.as_ref().map_or(true, |p| p.general.connect_outside).hash(&mut h);
     let kind = |k: &RoadKind| (k.max_grade, k.bridge, k.tunnel);
     serde_json::to_string(&(RoadClass::ALL.map(|c| kind(g.kind(c))), g.detour, g.exits, g.together, &g.added, g.motorway.on, g.interchanges)).unwrap_or_default().hash(&mut h);
     h.finish()

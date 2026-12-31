@@ -4,7 +4,7 @@
 //! [`GenTarget::Point`] target and a protective keep-out polygon on its shape layer.
 
 use super::fields::Survey;
-use super::{apply_edit_tracked, SiteEdit};
+use super::{apply_edit_tracked, find_override, SiteEdit, SiteOverride};
 use crate::camp::{CampGen, CampStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -41,6 +41,8 @@ pub struct CampsPlan {
     pub made: Vec<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<SiteEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<SiteOverride<CampGen>>,
 }
 
 impl Default for CampsPlan {
@@ -55,6 +57,7 @@ impl Default for CampsPlan {
             layer: String::new(),
             made: Vec::new(),
             edits: Vec::new(),
+            overrides: Vec::new(),
         }
     }
 }
@@ -91,7 +94,7 @@ pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>>
     let n = (size_m / step) as usize;
     let (rside, barred) = land.keep_out.raster_with_cell(size_m, 4.0);
     let free = |p: P| {
-        if p[0] < margin || p[1] < margin || p[0] > size_m - margin || p[1] > size_m - margin {
+        if p[0] < margin || p[1] < margin || p[0] > size_m - margin || p[1] > size_m - margin || !land.contains(p) {
             return false;
         }
         let i = ((p[0] / 4.0).round().max(0.0) as usize).min(rside - 1);
@@ -188,6 +191,12 @@ pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>>
             matched.push(true);
         }
     }
+    for site in &mut out {
+        if let Some(ov) = find_override(&cfg.overrides, site.orig) {
+            site.radius = ov.settings.radius;
+            site.seed = ov.settings.seed;
+        }
+    }
     Ok(out)
 }
 
@@ -214,7 +223,15 @@ pub fn put(
             .find(|n| !taken(n))
             .unwrap_or_default();
     }
-    w.generators.retain(|g| !cfg.made.contains(&g.id));
+    let mut existing: Vec<(u64, String, P, CampGen)> = w
+        .generators
+        .iter()
+        .filter(|g| cfg.made.contains(&g.id))
+        .filter_map(|g| {
+            let (GenTarget::Point(p), GeneratorKind::SummerCamp(cp)) = (&g.target, &g.kind) else { return None };
+            Some((g.id, g.name.clone(), *p, (**cp).clone()))
+        })
+        .collect();
     let active: Vec<&CampSite> = found.iter().filter(|s| !s.off).collect();
     let shapes: Vec<MapShape> = active
         .iter()
@@ -235,21 +252,54 @@ pub fn put(
             shapes,
         }),
     }
-    cfg.made = active
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let mut gen = CampGen::preset(cfg.style);
-            gen.seed = s.seed;
-            let id = new_id();
-            w.generators.push(GeneratorInstance::new(
-                id,
-                name(i + 1),
-                GeneratorKind::SummerCamp(Box::new(gen)),
-                GenTarget::Point(s.pos),
-            ));
-            id
-        })
-        .collect();
+    let mut new_made = Vec::with_capacity(active.len());
+    for (i, s) in active.iter().enumerate() {
+        let ov = find_override(&cfg.overrides, s.orig);
+        let prev_idx = existing
+            .iter()
+            .enumerate()
+            .filter_map(|(j, (_, _, ep, _))| {
+                let d = (ep[0] - s.pos[0]).hypot(ep[1] - s.pos[1]).min((ep[0] - s.orig[0]).hypot(ep[1] - s.orig[1]));
+                (d <= 80.0).then_some((j, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(j, _)| j);
+        let matched = prev_idx.map(|j| existing.remove(j));
+        let gen = if let Some(ov) = ov {
+            ov.settings.clone()
+        } else if let Some((_, _, _, ref prev_gen)) = matched {
+            if prev_gen.style == cfg.style {
+                prev_gen.clone()
+            } else {
+                let mut g = CampGen::preset(cfg.style);
+                g.seed = s.seed;
+                g
+            }
+        } else {
+            let mut g = CampGen::preset(cfg.style);
+            g.seed = s.seed;
+            g
+        };
+        if let Some((old_id, old_name, _, _)) = matched {
+            if let Some(inst) = w.generators.iter_mut().find(|g| g.id == old_id) {
+                inst.name = ov.and_then(|o| o.name.clone()).unwrap_or(old_name);
+                inst.target = GenTarget::Point(s.pos);
+                inst.kind = GeneratorKind::SummerCamp(Box::new(gen));
+                new_made.push(old_id);
+                continue;
+            }
+        }
+        let id = new_id();
+        let label = ov.and_then(|o| o.name.clone()).unwrap_or_else(|| name(i + 1));
+        w.generators.push(GeneratorInstance::new(
+            id,
+            label,
+            GeneratorKind::SummerCamp(Box::new(gen)),
+            GenTarget::Point(s.pos),
+        ));
+        new_made.push(id);
+    }
+    let old_made = std::mem::replace(&mut cfg.made, new_made);
+    w.generators.retain(|g| !old_made.contains(&g.id) || cfg.made.contains(&g.id));
     cfg.made.clone()
 }

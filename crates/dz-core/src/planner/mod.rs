@@ -18,6 +18,81 @@ pub mod military;
 #[cfg(test)]
 mod tests;
 
+/// Global scope and connection settings shared by all planner steps.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct GeneralSettings {
+    /// Where the planner runs: whole map (`GenTarget::Map`), a shape layer (`GenTarget::Layer`),
+    /// or a single polygon shape (`GenTarget::Shape`).
+    pub target: GenTarget,
+    /// When running inside a shape, allow roads and railways to connect to existing roads/tracks
+    /// near or just outside the shape boundary.
+    pub connect_outside: bool,
+}
+
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self { target: GenTarget::Map, connect_outside: true }
+    }
+}
+
+/// Returns polygon point lists for `GenTarget::Layer` or `GenTarget::Shape`.
+pub fn target_polygons(w: &World, target: &GenTarget) -> Vec<Vec<[f32; 2]>> {
+    match target {
+        GenTarget::Layer(name) => w
+            .shape_layers
+            .iter()
+            .find(|l| l.name == *name)
+            .into_iter()
+            .flat_map(|l| &l.shapes)
+            .filter(|s| s.kind == crate::shapes::ShapeKind::Polygon && s.points.len() >= 3)
+            .map(|s| s.points.clone())
+            .collect(),
+        GenTarget::Shape { layer, index } => w
+            .shape_layers
+            .iter()
+            .find(|l| l.name == *layer)
+            .and_then(|l| l.shapes.get(*index))
+            .filter(|s| s.kind == crate::shapes::ShapeKind::Polygon && s.points.len() >= 3)
+            .map(|s| vec![s.points.clone()])
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// Returns `true` when `polys` is empty (whole map) or `p` lies inside any polygon.
+pub fn in_polygons(polys: &[Vec<[f32; 2]>], p: [f32; 2]) -> bool {
+    polys.is_empty() || polys.iter().any(|poly| crate::shapes::point_in_polygon(poly, p[0], p[1]))
+}
+
+/// Shortest 2D distance from `p` to any edge of `polys`.
+pub fn dist_to_polygons(polys: &[Vec<[f32; 2]>], p: [f32; 2]) -> f32 {
+    let mut best = f32::MAX;
+    for poly in polys {
+        let n = poly.len();
+        if n < 2 {
+            continue;
+        }
+        for i in 0..n {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            let abx = b[0] - a[0];
+            let abz = b[1] - a[1];
+            let l2 = abx * abx + abz * abz;
+            let t = if l2 > 1e-6 {
+                (((p[0] - a[0]) * abx + (p[1] - a[1]) * abz) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let d = (p[0] - (a[0] + abx * t)).hypot(p[1] - (a[1] + abz * t));
+            if d < best {
+                best = d;
+            }
+        }
+    }
+    best
+}
+
 /// A manual edit (move and/or switch off) of a planned site identified by its original position.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -68,6 +143,105 @@ pub fn set_edit(edits: &mut Vec<SiteEdit>, orig: [f32; 2], f: impl FnOnce(&mut S
     }
 }
 
+/// Custom generator settings saved for an individual planned or existing site.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SiteOverride<T> {
+    pub orig: [f32; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub settings: T,
+}
+
+/// Finds the nearest [`SiteOverride`] matching `orig` within 80 m.
+pub fn find_override<T>(list: &[SiteOverride<T>], orig: [f32; 2]) -> Option<&SiteOverride<T>> {
+    list.iter()
+        .filter(|e| (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) <= 80.0)
+        .min_by(|a, b| {
+            (a.orig[0] - orig[0])
+                .hypot(a.orig[1] - orig[1])
+                .total_cmp(&(b.orig[0] - orig[0]).hypot(b.orig[1] - orig[1]))
+        })
+}
+
+/// Inserts or updates a [`SiteOverride`] matching `orig` within 80 m.
+pub fn set_override<T>(list: &mut Vec<SiteOverride<T>>, orig: [f32; 2], name: Option<String>, settings: T) {
+    if let Some(i) = list
+        .iter()
+        .position(|e| (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) <= 80.0)
+    {
+        list[i].name = name.or_else(|| list[i].name.take());
+        list[i].settings = settings;
+    } else {
+        list.push(SiteOverride { orig, name, settings });
+    }
+}
+
+/// Removes any [`SiteOverride`] matching `orig` within 80 m.
+pub fn clear_override<T>(list: &mut Vec<SiteOverride<T>>, orig: [f32; 2]) {
+    list.retain(|e| (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) > 80.0);
+}
+
+fn find_orig_for_pos(edits: &[SiteEdit], cur_pos: [f32; 2]) -> [f32; 2] {
+    edits
+        .iter()
+        .find(|e| {
+            let cur = e.moved.unwrap_or(e.orig);
+            (cur[0] - cur_pos[0]).hypot(cur[1] - cur_pos[1]) <= 80.0
+        })
+        .or_else(|| {
+            edits
+                .iter()
+                .find(|e| (e.orig[0] - cur_pos[0]).hypot(e.orig[1] - cur_pos[1]) <= 80.0)
+        })
+        .map(|e| e.orig)
+        .unwrap_or(cur_pos)
+}
+
+/// Records edits made directly to a planner-created generator so re-running the step preserves them.
+pub fn sync_edited_generator(w: &mut World, id: u64) {
+    let Some(g) = w.generators.iter().find(|g| g.id == id) else { return };
+    let name = g.name.clone();
+    let cur_pos = match &g.target {
+        GenTarget::Point(p) => Some(*p),
+        GenTarget::Shape { layer, index } => w
+            .shape_layers
+            .iter()
+            .find(|l| l.name == *layer)
+            .and_then(|l| l.shapes.get(*index))
+            .and_then(|s| s.points.first().copied()),
+        _ => None,
+    };
+    let Some(cur_pos) = cur_pos else { return };
+    let kind = g.kind.clone();
+    let Some(plan) = &mut w.meta.planner else { return };
+    if plan.airfield_plan.made.contains(&id) {
+        if let GeneratorKind::Airfield(af) = kind {
+            let orig = find_orig_for_pos(&plan.airfield_plan.edits, cur_pos);
+            set_override(&mut plan.airfield_plan.overrides, orig, Some(name), *af);
+        }
+    } else if plan.castle_plan.made.contains(&id) {
+        if let GeneratorKind::Castle(cs) = kind {
+            let orig = find_orig_for_pos(&plan.castle_plan.edits, cur_pos);
+            set_override(&mut plan.castle_plan.overrides, orig, Some(name), *cs);
+        }
+    } else if plan.military_plan.made.contains(&id) {
+        if let GeneratorKind::Military(mil) = kind {
+            let orig = find_orig_for_pos(&plan.military_plan.edits, cur_pos);
+            set_override(&mut plan.military_plan.overrides, orig, Some(name), *mil);
+        }
+    } else if plan.camps_plan.made.contains(&id) {
+        if let GeneratorKind::SummerCamp(cp) = kind {
+            let orig = find_orig_for_pos(&plan.camps_plan.edits, cur_pos);
+            set_override(&mut plan.camps_plan.overrides, orig, Some(name), *cp);
+        }
+    } else if plan.digs.made.contains(&id) {
+        if let GeneratorKind::Underground(ug) = kind {
+            let orig = find_orig_for_pos(&plan.digs.edits, cur_pos);
+            set_override(&mut plan.digs.overrides, orig, Some(name), ug);
+        }
+    }
+}
+
 /// Keeps settlement networks and planner site edits in sync when a generator is moved directly.
 pub fn sync_moved_generator(w: &mut World, id: u64, old_pos: [f32; 2], new_pos: [f32; 2]) {
     let is_town = w.generators.iter().any(|g| g.id == id && matches!(g.kind, GeneratorKind::Town(_)));
@@ -84,18 +258,22 @@ pub fn sync_moved_generator(w: &mut World, id: u64, old_pos: [f32; 2], new_pos: 
         }
     }
     if let Some(plan) = &mut w.meta.planner {
-        let edits = if plan.airfield_plan.made.contains(&id) {
-            Some(&mut plan.airfield_plan.edits)
+        let entry = if plan.airfield_plan.made.contains(&id) {
+            let orig = plan.airfield_plan.overrides.iter().find(|o| (o.orig[0] - old_pos[0]).hypot(o.orig[1] - old_pos[1]) <= 80.0).map(|o| o.orig);
+            Some((&mut plan.airfield_plan.edits, orig))
         } else if plan.castle_plan.made.contains(&id) {
-            Some(&mut plan.castle_plan.edits)
+            let orig = plan.castle_plan.overrides.iter().find(|o| (o.orig[0] - old_pos[0]).hypot(o.orig[1] - old_pos[1]) <= 80.0).map(|o| o.orig);
+            Some((&mut plan.castle_plan.edits, orig))
         } else if plan.military_plan.made.contains(&id) {
-            Some(&mut plan.military_plan.edits)
+            let orig = plan.military_plan.overrides.iter().find(|o| (o.orig[0] - old_pos[0]).hypot(o.orig[1] - old_pos[1]) <= 80.0).map(|o| o.orig);
+            Some((&mut plan.military_plan.edits, orig))
         } else if plan.camps_plan.made.contains(&id) {
-            Some(&mut plan.camps_plan.edits)
+            let orig = plan.camps_plan.overrides.iter().find(|o| (o.orig[0] - old_pos[0]).hypot(o.orig[1] - old_pos[1]) <= 80.0).map(|o| o.orig);
+            Some((&mut plan.camps_plan.edits, orig))
         } else {
             None
         };
-        if let Some(edits) = edits {
+        if let Some((edits, ov_orig)) = entry {
             let idx = edits
                 .iter()
                 .position(|e| {
@@ -110,7 +288,7 @@ pub fn sync_moved_generator(w: &mut World, id: u64, old_pos: [f32; 2], new_pos: 
             if let Some(i) = idx {
                 edits[i].moved = Some(new_pos);
             } else {
-                edits.push(SiteEdit { orig: old_pos, moved: Some(new_pos), off: false });
+                edits.push(SiteEdit { orig: ov_orig.unwrap_or(old_pos), moved: Some(new_pos), off: false });
             }
         }
     }
@@ -396,6 +574,7 @@ pub struct StepState {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Planner {
+    pub general: GeneralSettings,
     pub terrain: StepState,
     pub water: StepState,
     pub places: StepState,
@@ -553,13 +732,30 @@ impl Planner {
         }
     }
 
+    /// Polygons restricting the planner when working inside a shape or shape layer.
+    pub fn area_polygons(&self, w: &World) -> Vec<Vec<[f32; 2]>> {
+        target_polygons(w, &self.general.target)
+    }
+
+    /// Synchronises the target of every planner step generator with `self.general.target`.
+    pub fn sync_targets(&mut self, w: &mut World) {
+        let target = self.general.target.clone();
+        for s in Step::ALL.into_iter().filter(|s| *s != Step::Water && *s != Step::Fields && s.has_generator()) {
+            if let Some(id) = self.step(s).generator {
+                if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+                    g.target = target.clone();
+                }
+            }
+        }
+    }
+
     /// Takes generators of the map for steps that have none, or whose own was deleted. Those
     /// that work on a part of the map stay out of it.
     pub fn adopt(&mut self, w: &World) {
         for s in Step::ALL.into_iter().filter(|s| *s != Step::Water && s.has_generator()) {
             if find(w, self.step(s).generator).is_none_or(|g| !s.is_kind(&g.kind)) {
                 let layer = GenTarget::Layer(self.farmland.layer.clone());
-                let target = if s == Step::Fields { layer } else { GenTarget::Map };
+                let target = if s == Step::Fields { layer } else { self.general.target.clone() };
                 self.step_mut(s).generator = w.generators.iter().find(|g| s.is_kind(&g.kind) && g.target == target).map(|g| g.id);
             }
         }
@@ -571,7 +767,7 @@ impl Planner {
         if !s.has_generator() || self.generator(s).is_some() {
             return false;
         }
-        let mut target = GenTarget::Map;
+        let mut target = self.general.target.clone();
         let kind = match s {
             Step::Terrain => GeneratorKind::Landform(Default::default()),
             Step::Water | Step::Biomes => GeneratorKind::Biomes(Box::new(BiomeGen { keep_water: true, ..Default::default() })),
@@ -612,6 +808,10 @@ impl Planner {
 
     /// A number that changes with the settings of a step.
     pub fn settings(&self, w: &World, s: Step) -> u64 {
+        let scope = match s {
+            Step::Roads | Step::Railways => json(&(&self.general.target, self.general.connect_outside)),
+            _ => json(&self.general.target),
+        };
         let own = match s {
             Step::Airfields => Some(json(&airfields::Airfields { made: Vec::new(), layer: String::new(), ..self.airfield_plan.clone() })),
             Step::Castles => Some(json(&castles::Castles { made: Vec::new(), layer: String::new(), ..self.castle_plan.clone() })),
@@ -623,14 +823,14 @@ impl Planner {
             _ => None,
         };
         if let Some(own) = own {
-            return number(&own);
+            return number(&format!("{own}|{scope}"));
         }
         let Some(g) = find(w, self.generator(s)) else {
             let towns = self.towns(w);
             let kinds: Vec<_> = w.generators.iter().filter(|g| s == Step::Buildings && towns.contains(&g.id)).map(|g| (g.id, &g.kind, &g.target)).collect();
-            return number(&json(&kinds));
+            return number(&format!("{}|{scope}", json(&kinds)));
         };
-        number(&match (&g.kind, s) {
+        let body = match (&g.kind, s) {
             // The water has the settings of the biomes that say where it goes.
             (GeneratorKind::Biomes(b), Step::Water) => {
                 let biomes: Vec<_> = b.biomes.iter().map(|e| (&e.biome.name, e.on, e.share, e.biome.ponds, e.biome.streams)).collect();
@@ -644,7 +844,8 @@ impl Planner {
             // Where the lines ran does not count.
             (GeneratorKind::PowerNet(p), _) => json(&PowerNetGen { corridors: Vec::new(), ..(**p).clone() }),
             (k, _) => json(k),
-        })
+        };
+        number(&format!("{body}|{scope}"))
     }
 
     pub fn state(&self, w: &World, s: Step) -> State {

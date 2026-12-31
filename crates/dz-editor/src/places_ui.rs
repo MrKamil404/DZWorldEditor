@@ -23,6 +23,8 @@ pub struct Places {
     pub adding: bool,
     /// The place under the pointer in the list.
     pointed: Cell<Option<u64>>,
+    /// The place whose full town generator settings are being edited inline.
+    editing: Option<u64>,
 }
 
 /// A place held by the mouse.
@@ -46,6 +48,7 @@ pub(super) struct PanelContext {
     acts: RefCell<Vec<Act>>,
     /// Shown as a step of the planner, which has the buildings as a step of their own.
     pub(super) in_plan: bool,
+    editing: Option<u64>,
 }
 
 enum Act {
@@ -54,13 +57,14 @@ enum Act {
     Point(u64),
     Fit,
     Rename(u64),
+    Edit(u64),
 }
 
 pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
     let GeneratorKind::Places(g) = kind else { return None };
     let key = g.settings_key();
     let note = app.places.failed.as_ref().filter(|f| f.0 == key).map(|f| f.1.clone()).or_else(|| app.places.missing.as_ref().filter(|m| m.0 == key && m.1 > 0).map(|m| no_room(m.1)));
-    Some(PanelContext { placed: id.is_some(), choosing: app.places.waiting.is_some(), adding: app.places.adding, note, acts: Default::default(), in_plan: false })
+    Some(PanelContext { placed: id.is_some(), choosing: app.places.waiting.is_some(), adding: app.places.adding, note, acts: Default::default(), in_plan: false, editing: app.places.editing })
 }
 
 fn no_room(n: u32) -> String {
@@ -210,13 +214,22 @@ fn list(ui: &mut egui::Ui, g: &mut PlacesGen, p: &PanelContext) {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 let eye = if place.off { crate::icons::EYE_SLASH } else { crate::icons::EYE };
                 if ui.small_button(eye).on_hover_text(if place.off { t("Left out. Click to bring it back.") } else { t("Click to leave it out.") }).clicked() { place.off = !place.off; }
-                let room = (ui.available_width() - 178.0).max(60.0);
+                let room = (ui.available_width() - 208.0).max(60.0);
                 if ui.add_enabled(!place.off, egui::TextEdit::singleline(&mut place.name).desired_width(room)).changed() { place.kept = true; }
                 let before = place.size;
                 egui::ComboBox::from_id_salt("size").width(84.0).selected_text(t(place.size.name())).show_ui(ui, |ui| {
                     for s in TownSize::ALL { ui.selectable_value(&mut place.size, s, t(s.name())); }
                 });
                 if place.size != before { place.kept = true; }
+                let editing_me = p.editing == Some(place.id);
+                let gear = if place.settings.is_some() && !editing_me {
+                    egui::RichText::new(crate::icons::GEAR).color(crate::theme::pal().accent)
+                } else {
+                    egui::RichText::new(crate::icons::GEAR)
+                };
+                if ui.selectable_label(editing_me, gear).on_hover_text(t("Edit town settings")).clicked() {
+                    p.acts.borrow_mut().push(Act::Edit(place.id));
+                }
                 if ui.selectable_label(place.kept, if place.kept { crate::icons::LOCK_SIMPLE } else { crate::icons::LOCK_SIMPLE_OPEN }).on_hover_text(t("Locked places stay when others are chosen.")).clicked() { place.kept = !place.kept; }
                 let more = ui.menu_button(crate::icons::DOTS_THREE, |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -242,8 +255,9 @@ pub(super) fn apply(app: &mut App, id: u64, cx: &KindContext) {
             Act::Point(place) => app.places.pointed.set(Some(place)),
             Act::Fit => {
                 let Some(d) = &mut app.doc else { continue };
-                let Some(mut g) = d.world.generators.iter().find(|g| g.id == id).and_then(|g| if let GeneratorKind::Places(g) = &g.kind { Some(g.clone()) } else { None }) else { continue };
-                g.fit_counts(&d.world);
+                let Some((target, mut g)) = d.world.generators.iter().find(|inst| inst.id == id).and_then(|inst| if let GeneratorKind::Places(g) = &inst.kind { Some((inst.target.clone(), g.clone())) } else { None }) else { continue };
+                let area = dz_core::planner::target_polygons(&d.world, &target);
+                g.fit_counts_in(&d.world, &area);
                 if let Some(x) = d.world.generators.iter_mut().find(|x| x.id == id) { x.kind = GeneratorKind::Places(g); }
             }
             Act::Rename(place) => {
@@ -252,7 +266,103 @@ pub(super) fn apply(app: &mut App, id: u64, cx: &KindContext) {
                 let name = places::another_name(&d.world, g, p.size, dz_core::library::new_id());
                 change(app, id, t("Rename"), |g| if let Some(p) = g.places.iter_mut().find(|p| p.id == place) { (p.name, p.kept) = (name, true); });
             }
+            Act::Edit(place) => {
+                app.places.editing = if app.places.editing == Some(place) { None } else { Some(place) };
+            }
         }
+    }
+}
+
+/// Renders the full inline [`TownGen`](dz_core::town::TownGen) settings editor for the selected
+/// settlement inside a `Places` generator panel.
+pub(super) fn edit_selected_place(app: &mut App, ui: &mut egui::Ui, places_id: u64) {
+    let Some(place_id) = app.places.editing else { return };
+    let Some((label, town_id, mut town, custom)) = app.doc.as_ref().and_then(|d| {
+        let GeneratorKind::Places(pg) = &d.world.generators.iter().find(|g| g.id == places_id)?.kind else { return None };
+        let pl = pg.places.iter().find(|pl| pl.id == place_id)?;
+        let existing = pl.town.and_then(|tid| {
+            let g = d.world.generators.iter().find(|g| g.id == tid)?;
+            if let GeneratorKind::Town(t) = &g.kind { Some((tid, (**t).clone())) } else { None }
+        });
+        match existing {
+            Some((tid, t)) => Some((pl.name.clone(), Some(tid), t, false)),
+            None => {
+                let custom = pl.settings.is_some();
+                let t = pl.settings.clone().map(|b| *b).unwrap_or_else(|| dz_core::town::TownGen::preset(pg.region, pl.size));
+                Some((pl.name.clone(), None, t, custom))
+            }
+        }
+    }) else {
+        app.places.editing = None;
+        return;
+    };
+
+    let pal = crate::theme::pal();
+    let mut close = false;
+    let mut reset = false;
+    let mut run_one = None;
+    ui.add_space(6.0);
+    egui::Frame::NONE
+        .fill(pal.plate)
+        .corner_radius(egui::CornerRadius::same(crate::theme::round().card as u8))
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(crate::icons::with(crate::icons::HOUSE, &label));
+                ui.weak(format!("· {}", t(if town_id.is_some() { "On the map" } else { "Planned" })));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(crate::icons::X).on_hover_text(t("Close")).clicked() {
+                        close = true;
+                    }
+                    if let Some(tid) = town_id {
+                        let can_run = app.task.is_none() && !super::planner_ui::at_work(app);
+                        if ui.add_enabled(can_run, egui::Button::new(crate::icons::PLAY).small()).on_hover_text(t("Generate this item")).clicked() {
+                            run_one = Some(tid);
+                        }
+                    } else if custom && ui.small_button(crate::icons::ARROW_COUNTER_CLOCKWISE).on_hover_text(t("Reset custom settings")).clicked() {
+                        reset = true;
+                    }
+                });
+            });
+            ui.separator();
+            let mut kind = GeneratorKind::Town(Box::new(town.clone()));
+            let changed = ui.push_id(("edit_place_town", place_id), |ui| super::edit_kind_inline(app, ui, &mut kind, town_id)).inner;
+            if changed {
+                if let GeneratorKind::Town(updated) = kind {
+                    town = *updated;
+                    if let Some(d) = &mut app.doc {
+                        if let Some(tid) = town_id {
+                            if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == tid) {
+                                g.kind = GeneratorKind::Town(Box::new(town.clone()));
+                            }
+                        }
+                        if let Some(GeneratorKind::Places(pg)) = d.world.generators.iter_mut().find(|g| g.id == places_id).map(|g| &mut g.kind) {
+                            if let Some(pl) = pg.places.iter_mut().find(|pl| pl.id == place_id) {
+                                pl.size = town.size;
+                                pl.kept = true;
+                                if town_id.is_none() {
+                                    pl.settings = Some(Box::new(town));
+                                }
+                            }
+                        }
+                        d.history.revision += 1;
+                    }
+                }
+            }
+        });
+    if close {
+        app.places.editing = None;
+    } else if reset {
+        if let Some(d) = &mut app.doc {
+            if let Some(GeneratorKind::Places(pg)) = d.world.generators.iter_mut().find(|g| g.id == places_id).map(|g| &mut g.kind) {
+                if let Some(pl) = pg.places.iter_mut().find(|pl| pl.id == place_id) {
+                    pl.settings = None;
+                }
+            }
+            d.history.revision += 1;
+        }
+    } else if let Some(tid) = run_one {
+        super::run_generator(app, tid);
     }
 }
 

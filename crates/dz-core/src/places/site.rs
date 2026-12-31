@@ -21,6 +21,7 @@ pub struct Land {
     slope: Vec<f64>,
     maps: TerrainMaps,
     top: f32,
+    area_m2: f32,
 }
 
 /// A spot with how good it is; more is better.
@@ -42,15 +43,20 @@ impl Land {
         let step = ((24.0 / cell).round() as usize).max(1);
         let most = g.max_slope.to_radians().tan();
         let (mut level, mut slope) = (vec![0.0f64; (cols + 1) * (rows + 1)], vec![0.0f64; (cols + 1) * (rows + 1)]);
+        let mut area_m2 = 0.0f32;
         for j in 0..rows {
             let (mut a, mut b) = (0.0, 0.0);
             for i in 0..cols {
                 let k = j * cols + i;
+                let inside = survey.area.is_empty() || crate::planner::in_polygons(&survey.area, [i as f32 * cell, j as f32 * cell]);
                 let at = |i: usize, j: usize| height.at(i.min(cols - 1), j.min(rows - 1));
                 let run = |a: usize, b: usize| (b - a).max(1) as f32 * cell;
                 let (x0, x1, y0, y1) = (i.saturating_sub(step), (i + step).min(cols - 1), j.saturating_sub(step), (j + step).min(rows - 1));
                 let s = ((at(x1, j) - at(x0, j)) / run(x0, x1)).hypot((at(i, y1) - at(i, y0)) / run(y0, y1));
-                let dry = height.data[k] > sea + ABOVE_SEA && maps.water_dist.get(k).is_none_or(|d| *d > FROM_WATER);
+                if inside && height.data[k] > sea {
+                    area_m2 += cell * cell;
+                }
+                let dry = inside && height.data[k] > sea + ABOVE_SEA && maps.water_dist.get(k).is_none_or(|d| *d > FROM_WATER);
                 a += f64::from(u8::from(dry && s <= most));
                 b += s as f64;
                 let to = (j + 1) * (cols + 1) + i + 1;
@@ -59,12 +65,12 @@ impl Land {
             }
         }
         let top = height.data.iter().copied().fold(sea + 1.0, f32::max);
-        Land { cols, rows, cell, sea, height, level, slope, maps, top }
+        Land { cols, rows, cell, sea, height, level, slope, maps, top, area_m2 }
     }
 
-    /// Square metres of the map that lie above the sea.
+    /// Square metres of the map (or chosen shape) that lie above the sea.
     pub fn area(&self) -> f32 {
-        self.height.data.iter().filter(|h| **h > self.sea).count() as f32 * self.cell * self.cell
+        self.area_m2
     }
 
     /// Share of the ground within `r` metres that can be built on, and its mean slope.
