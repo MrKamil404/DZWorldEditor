@@ -341,3 +341,144 @@ fn long_caves_stay_inside_map_and_never_intersect() {
     }
     assert!(max_len >= 400.0, "expected passages >= 400 m, max was {max_len:.1} m");
 }
+
+#[test]
+fn moved_sites_survive_when_original_spot_is_blocked() {
+    let db = crate::model_info::ModelDb::new(std::path::PathBuf::new());
+    let block_square = |c: [f32; 2], r: f32| {
+        vec![
+            [c[0] - r, c[1] - r],
+            [c[0] + r, c[1] - r],
+            [c[0] + r, c[1] + r],
+            [c[0] - r, c[1] + r],
+        ]
+    };
+    let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1.0;
+
+    // Flat land: airfields, military bases, summer camps.
+    let w = flat();
+    let land = fields::Survey::of(&w, &db);
+
+    let mut af_cfg = airfields::Airfields { military: 1, civilian: 1, apart: 1000.0, ..Default::default() };
+    let af_before = airfields::sites(&land, &af_cfg, &Job::default()).unwrap();
+    assert!(!af_before.is_empty());
+    let af_orig = af_before[0].orig;
+    let af_moved = [2050.0, 2050.0];
+    af_cfg.edits.push(SiteEdit { orig: af_orig, moved: Some(af_moved), off: false });
+    let mut af_land = fields::Survey::of(&w, &db);
+    af_land.keep_out.areas.push(block_square(af_orig, 220.0));
+    let af_after = airfields::sites(&af_land, &af_cfg, &Job::default()).unwrap();
+    assert!(af_after.iter().any(|s| close(s.pos, af_moved) && !s.off), "airfield lost moved spot: {af_after:?}");
+
+    let mut mil_cfg = military::MilitaryPlan { bases: 1, outposts: 1, complexes: 0, apart: 600.0, ..Default::default() };
+    let mil_before = military::sites(&land, &mil_cfg, &Job::default()).unwrap();
+    assert!(!mil_before.is_empty());
+    let mil_orig = mil_before[0].orig;
+    let mil_moved = [1800.0, 2400.0];
+    mil_cfg.edits.push(SiteEdit { orig: mil_orig, moved: Some(mil_moved), off: false });
+    let mut mil_land = fields::Survey::of(&w, &db);
+    mil_land.keep_out.areas.push(block_square(mil_orig, 220.0));
+    let mil_after = military::sites(&mil_land, &mil_cfg, &Job::default()).unwrap();
+    assert!(mil_after.iter().any(|s| close(s.pos, mil_moved) && !s.off), "military lost moved spot: {mil_after:?}");
+
+    let mut camp_cfg = camps::CampsPlan { count: 2, apart: 500.0, ..Default::default() };
+    let camp_before = camps::sites(&land, &camp_cfg, &Job::default()).unwrap();
+    assert!(!camp_before.is_empty());
+    let camp_orig = camp_before[0].orig;
+    let camp_moved = [2600.0, 1700.0];
+    camp_cfg.edits.push(SiteEdit { orig: camp_orig, moved: Some(camp_moved), off: false });
+    let mut camp_land = fields::Survey::of(&w, &db);
+    camp_land.keep_out.areas.push(block_square(camp_orig, 220.0));
+    let camp_after = camps::sites(&camp_land, &camp_cfg, &Job::default()).unwrap();
+    assert!(camp_after.iter().any(|s| close(s.pos, camp_moved) && !s.off), "camp lost moved spot: {camp_after:?}");
+
+    // Hilly land: castles.
+    let mut wh = flat();
+    let side = wh.base.cols;
+    for (i, h) in wh.base.data.iter_mut().enumerate() {
+        let x = (i % side) as f32 * 8.0;
+        let z = (i / side) as f32 * 8.0;
+        let d1 = (x - 1000.0).hypot(z - 1000.0);
+        let d2 = (x - 2800.0).hypot(z - 2800.0);
+        *h = 60.0 + (-(d1 * d1) / (120.0 * 120.0)).exp() * 28.0 + (-(d2 * d2) / (120.0 * 120.0)).exp() * 26.0;
+    }
+    wh.recompose(None);
+    let castle_land_before = fields::Survey::of(&wh, &db);
+    let mut castle_cfg = castles::Castles { citadels: 1, keeps: 1, ruins: 0, apart: 400.0, ..Default::default() };
+    let cs_before = castles::sites(&castle_land_before, &castle_cfg, &Job::default()).unwrap();
+    assert!(!cs_before.is_empty());
+    let cs_orig = cs_before[0].orig;
+    let cs_moved = [2100.0, 2100.0];
+    castle_cfg.edits.push(SiteEdit { orig: cs_orig, moved: Some(cs_moved), off: false });
+    let mut castle_land_after = fields::Survey::of(&wh, &db);
+    castle_land_after.keep_out.areas.push(block_square(cs_orig, 220.0));
+    let cs_after = castles::sites(&castle_land_after, &castle_cfg, &Job::default()).unwrap();
+    assert!(cs_after.iter().any(|s| close(s.pos, cs_moved) && !s.off), "castle lost moved spot: {cs_after:?}");
+}
+
+#[test]
+fn sync_moved_generator_updates_places_and_planner_edits() {
+    let mut w = hills();
+    let mut p = Planner::of(&w);
+    p.ensure(&mut w, Step::Places, "Places");
+    let places_id = p.places.generator.unwrap();
+    let old_town_pos = [900.0, 900.0];
+    let put = crate::places::put(
+        &mut w,
+        places_id,
+        Some(crate::places::Chosen {
+            places: vec![crate::places::Place {
+                id: 1,
+                name: "Lipno".into(),
+                pos: old_town_pos,
+                size: crate::town::TownSize::Village,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+    );
+    let town_id = put.towns[0];
+    let new_town_pos = [1500.0, 1600.0];
+    w.generators.iter_mut().find(|g| g.id == town_id).unwrap().target = GenTarget::Point(new_town_pos);
+    sync_moved_generator(&mut w, town_id, old_town_pos, new_town_pos);
+
+    if let GeneratorKind::Places(pg) = &w.generators.iter().find(|g| g.id == places_id).unwrap().kind {
+        assert_eq!(pg.places[0].pos, new_town_pos);
+        assert!(pg.places[0].kept);
+    } else {
+        panic!("expected Places generator");
+    }
+    // Re-running places::put must keep the Town at the moved spot.
+    crate::places::put(&mut w, places_id, None);
+    assert_eq!(w.generators.iter().find(|g| g.id == town_id).unwrap().target, GenTarget::Point(new_town_pos));
+
+    // Moving a Military generator updates plan.military_plan.edits.
+    let mil_old = [2000.0, 2000.0];
+    let mil_new = [2450.0, 2300.0];
+    let mil_made = put_military(
+        &mut w,
+        &mut p,
+        &[military::MilitarySite {
+            size: crate::military::MilitarySize::Base,
+            purpose: crate::military::MilitaryPurpose::Garrison,
+            pos: mil_old,
+            orig: mil_old,
+            radius: 120.0,
+            seed: 1,
+            off: false,
+        }],
+        |_, n| format!("Mil {n}"),
+    );
+    let mil_id = mil_made[0];
+    w.meta.planner = Some(p);
+    sync_moved_generator(&mut w, mil_id, mil_old, mil_new);
+    let edits = &w.meta.planner.as_ref().unwrap().military_plan.edits;
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].moved, Some(mil_new));
+    // Moving again updates the same edit entry instead of duplicating.
+    let mil_new2 = [2600.0, 2500.0];
+    sync_moved_generator(&mut w, mil_id, mil_new, mil_new2);
+    let edits = &w.meta.planner.as_ref().unwrap().military_plan.edits;
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].moved, Some(mil_new2));
+}

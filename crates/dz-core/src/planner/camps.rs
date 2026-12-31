@@ -4,7 +4,7 @@
 //! [`GenTarget::Point`] target and a protective keep-out polygon on its shape layer.
 
 use super::fields::Survey;
-use super::{apply_edit, SiteEdit};
+use super::{apply_edit_tracked, SiteEdit};
 use crate::camp::{CampGen, CampStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -146,6 +146,8 @@ pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>>
     cands.sort_by(|a, b| b.0.total_cmp(&a.0));
 
     let mut out: Vec<CampSite> = Vec::new();
+    let mut used = vec![false; cfg.edits.len()];
+    let mut matched: Vec<bool> = Vec::new();
     for &(_, p) in &cands {
         if out.len() >= cfg.count as usize {
             break;
@@ -154,7 +156,7 @@ pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>>
             continue;
         }
         let site_seed = cfg.seed.wrapping_mul(53).wrapping_add(out.len() as u64 + 1);
-        let (pos, off) = apply_edit(&cfg.edits, p);
+        let (pos, off, hit) = apply_edit_tracked(&cfg.edits, &mut used, p);
         out.push(CampSite {
             pos,
             orig: p,
@@ -162,6 +164,29 @@ pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>>
             seed: site_seed,
             off,
         });
+        matched.push(hit);
+    }
+    for (ei, e) in cfg.edits.iter().enumerate() {
+        if used[ei] || e.off {
+            continue;
+        }
+        let Some(moved) = e.moved else { continue };
+        if let Some(idx) = matched.iter().rposition(|m| !*m) {
+            out[idx].pos = moved;
+            out[idx].orig = e.orig;
+            out[idx].off = false;
+            matched[idx] = true;
+        } else if out.len() < cfg.count as usize {
+            let site_seed = cfg.seed.wrapping_mul(53).wrapping_add(out.len() as u64 + 1);
+            out.push(CampSite {
+                pos: moved,
+                orig: e.orig,
+                radius,
+                seed: site_seed,
+                off: false,
+            });
+            matched.push(true);
+        }
     }
     Ok(out)
 }

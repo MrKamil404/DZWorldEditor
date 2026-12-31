@@ -5,7 +5,7 @@
 //! fields and caves steer clear of the runway and approach corridors.
 
 use super::fields::Survey;
-use super::{apply_edit, SiteEdit};
+use super::{apply_edit_tracked, SiteEdit};
 use crate::airfield::{AirfieldGen, AirfieldKind, AirfieldSize, AirfieldStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -262,10 +262,62 @@ pub fn sites(land: &Survey, cfg: &Airfields, job: &Job) -> Result<Vec<AirfieldSi
         civ_left -= 1;
     }
 
-    for site in &mut out {
-        let (pos, off) = apply_edit(&cfg.edits, site.orig);
+    let mut used = vec![false; cfg.edits.len()];
+    let mut matched = vec![false; out.len()];
+    for (i, site) in out.iter_mut().enumerate() {
+        let (pos, off, hit) = apply_edit_tracked(&cfg.edits, &mut used, site.orig);
         site.pos = pos;
         site.off = off;
+        matched[i] = hit;
+    }
+    let best_heading = |p: P| -> f32 {
+        let mut best_deg = 0.0f32;
+        let mut best_range = f32::MAX;
+        for dir_k in 0..6 {
+            let deg = dir_k as f32 * 30.0;
+            let (s, c) = deg.to_radians().sin_cos();
+            let mut lo = f32::MAX;
+            let mut hi = f32::MIN;
+            for m in -4..=4 {
+                let u = m as f32 * 85.0;
+                let h = land.height.sample(p[0] + u * s, p[1] + u * c);
+                lo = lo.min(h);
+                hi = hi.max(h);
+            }
+            if hi - lo < best_range {
+                best_range = hi - lo;
+                best_deg = deg;
+            }
+        }
+        best_deg
+    };
+    let max_sites = (cfg.military + cfg.civilian) as usize;
+    for (ei, e) in cfg.edits.iter().enumerate() {
+        if used[ei] || e.off {
+            continue;
+        }
+        let Some(moved) = e.moved else { continue };
+        let heading = best_heading(moved);
+        if let Some(slot) = matched.iter().rposition(|m| !*m) {
+            out[slot].pos = moved;
+            out[slot].orig = e.orig;
+            out[slot].heading = heading;
+            out[slot].off = false;
+            matched[slot] = true;
+        } else if out.len() < max_sites {
+            let mil_count = out.iter().filter(|s| s.kind == AirfieldKind::Military).count() as u32;
+            let kind = if mil_count < cfg.military { AirfieldKind::Military } else { AirfieldKind::Civilian };
+            let size = if kind == AirfieldKind::Military {
+                if size_m >= 6000.0 { AirfieldSize::Major } else { AirfieldSize::Base }
+            } else {
+                AirfieldSize::Regional
+            };
+            let preset = AirfieldGen::preset(kind, cfg.style, size);
+            let site_seed = cfg.seed.wrapping_mul(31).wrapping_add(out.len() as u64 + 1);
+            let side = AirfieldGen { seed: site_seed, ..preset.clone() }.apron_side_sign();
+            out.push(AirfieldSite { kind, size, pos: moved, orig: e.orig, heading, length: preset.runway_length, width: preset.runway_width, seed: site_seed, side, off: false });
+            matched.push(true);
+        }
     }
     Ok(out)
 }

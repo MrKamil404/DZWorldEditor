@@ -29,21 +29,31 @@ pub struct SiteEdit {
     pub off: bool,
 }
 
-/// Applies the nearest matching [`SiteEdit`] (within 80 m) to `orig`.
-pub fn apply_edit(edits: &[SiteEdit], orig: [f32; 2]) -> ([f32; 2], bool) {
-    if let Some(e) = edits
+/// Applies the nearest unused matching [`SiteEdit`] (within 80 m) to `orig`.
+/// Returns `(pos, off, matched)`.
+pub fn apply_edit_tracked(edits: &[SiteEdit], used: &mut [bool], orig: [f32; 2]) -> ([f32; 2], bool, bool) {
+    if let Some((i, e)) = edits
         .iter()
-        .filter(|e| (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) <= 80.0)
-        .min_by(|a, b| {
+        .enumerate()
+        .filter(|(i, e)| !used.get(*i).copied().unwrap_or(true) && (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) <= 80.0)
+        .min_by(|(_, a), (_, b)| {
             (a.orig[0] - orig[0])
                 .hypot(a.orig[1] - orig[1])
                 .total_cmp(&(b.orig[0] - orig[0]).hypot(b.orig[1] - orig[1]))
         })
     {
-        (e.moved.unwrap_or(orig), e.off)
+        used[i] = true;
+        (e.moved.unwrap_or(orig), e.off, true)
     } else {
-        (orig, false)
+        (orig, false, false)
     }
+}
+
+/// Applies the nearest matching [`SiteEdit`] (within 80 m) to `orig`.
+pub fn apply_edit(edits: &[SiteEdit], orig: [f32; 2]) -> ([f32; 2], bool) {
+    let mut used = vec![false; edits.len()];
+    let (pos, off, _) = apply_edit_tracked(edits, &mut used, orig);
+    (pos, off)
 }
 
 /// Updates or inserts a [`SiteEdit`] matching `orig`.
@@ -55,6 +65,54 @@ pub fn set_edit(edits: &mut Vec<SiteEdit>, orig: [f32; 2], f: impl FnOnce(&mut S
     f(&mut e);
     if e.moved.is_some() || e.off {
         edits.push(e);
+    }
+}
+
+/// Keeps settlement networks and planner site edits in sync when a generator is moved directly.
+pub fn sync_moved_generator(w: &mut World, id: u64, old_pos: [f32; 2], new_pos: [f32; 2]) {
+    let is_town = w.generators.iter().any(|g| g.id == id && matches!(g.kind, GeneratorKind::Town(_)));
+    if is_town {
+        for g in &mut w.generators {
+            if let GeneratorKind::Places(p) = &mut g.kind {
+                for place in &mut p.places {
+                    if place.town == Some(id) {
+                        place.pos = new_pos;
+                        place.kept = true;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(plan) = &mut w.meta.planner {
+        let edits = if plan.airfield_plan.made.contains(&id) {
+            Some(&mut plan.airfield_plan.edits)
+        } else if plan.castle_plan.made.contains(&id) {
+            Some(&mut plan.castle_plan.edits)
+        } else if plan.military_plan.made.contains(&id) {
+            Some(&mut plan.military_plan.edits)
+        } else if plan.camps_plan.made.contains(&id) {
+            Some(&mut plan.camps_plan.edits)
+        } else {
+            None
+        };
+        if let Some(edits) = edits {
+            let idx = edits
+                .iter()
+                .position(|e| {
+                    let cur = e.moved.unwrap_or(e.orig);
+                    (cur[0] - old_pos[0]).hypot(cur[1] - old_pos[1]) <= 80.0
+                })
+                .or_else(|| {
+                    edits
+                        .iter()
+                        .position(|e| (e.orig[0] - old_pos[0]).hypot(e.orig[1] - old_pos[1]) <= 80.0)
+                });
+            if let Some(i) = idx {
+                edits[i].moved = Some(new_pos);
+            } else {
+                edits.push(SiteEdit { orig: old_pos, moved: Some(new_pos), off: false });
+            }
+        }
     }
 }
 

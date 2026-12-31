@@ -2860,6 +2860,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     };
     let doc = app.doc.as_mut().unwrap();
     let g = &mut doc.world.generators[index];
+    let old_target = g.target.clone();
     let mut generate = false;
     // The name, the main action and the buttons at the bottom stay in sight during a search.
     if step.is_none() { details_search::keep(ui, |ui| {
@@ -2914,6 +2915,13 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
             }
         }
     }
+    if let (GenTarget::Point(old_p), GenTarget::Point(new_p)) = (&old_target, &g.target) {
+        if old_p != new_p {
+            let (old_p, new_p) = (*old_p, *new_p);
+            dz_core::planner::sync_moved_generator(&mut doc.world, id, old_p, new_p);
+        }
+    }
+    let g = &mut doc.world.generators[index];
     if step.is_none() { ui.separator(); }
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     let ivy = matches!(g.kind, GeneratorKind::Ivy(_));

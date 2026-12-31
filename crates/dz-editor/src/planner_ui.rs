@@ -377,6 +377,45 @@ fn finish(app: &mut App, s: Step) {
 fn make(app: &mut App, s: Step) {
     match s {
         Step::Buildings => {
+            let sync_put = if let Some(d) = app.doc.as_mut() {
+                let p = plan_of(&d.world);
+                let places_id = p.generator(Step::Places);
+                places_id.and_then(|places_id| {
+                    let needs_sync = d.world.generators.iter().find(|g| g.id == places_id).is_some_and(|g| {
+                        if let GeneratorKind::Places(pg) = &g.kind {
+                            pg.on().any(|pl| {
+                                let Some(town_id) = pl.town else { return true };
+                                d.world.generators.iter().find(|x| x.id == town_id).is_none_or(|x| {
+                                    x.target != GenTarget::Point(pl.pos)
+                                        || !matches!(&x.kind, GeneratorKind::Town(t) if (t.size, t.region) == (pl.size, pg.region))
+                                })
+                            })
+                        } else {
+                            false
+                        }
+                    });
+                    if !needs_sync { return None; }
+                    let put = dz_core::places::put(&mut d.world, places_id, None);
+                    if put.changes.iter().any(|c| matches!(c, Change::Objects(_))) {
+                        d.dirty.objects = true;
+                    }
+                    if !put.changes.is_empty() {
+                        d.history.push(t(Step::Buildings.name()), Change::Group(put.changes));
+                    }
+                    Some((put.height, put.mask))
+                })
+            } else {
+                None
+            };
+            if let Some((height, mask)) = sync_put {
+                if let Some(d) = &app.doc {
+                    app.selection.retain(|i| d.world.objects.get(*i).is_some());
+                }
+                app.selection_rev += 1;
+                (app.line.selected_route, app.line.selected_point) = (None, None);
+                if let Some(r) = height { app.height_changed(r); }
+                if let Some(r) = mask { app.mask_recomposed(r); }
+            }
             let towns = world(app).map(|w| plan_of(w).towns(w)).unwrap_or_default();
             if towns.is_empty() {
                 app.info(t("There are no settlements to build"));
@@ -1239,14 +1278,11 @@ pub fn map_input(
         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         if let Some(h) = hit {
             let new_pos = [h[0], h[2]];
-            change(app, None, |p, _| {
-                if let Some(edits) = edits_of_mut(p, s) {
-                    set_edit(edits, orig, |e| e.moved = Some(new_pos));
-                }
-            });
+            let mut old_pos = orig;
             if let Some(SitePreview::Sites(ps, items)) = &mut app.planner.preview {
                 if *ps == s {
                     if let Some(it) = items.iter_mut().find(|it| (it.orig[0] - orig[0]).hypot(it.orig[1] - orig[1]) <= 80.0) {
+                        old_pos = it.pos;
                         let dx = new_pos[0] - it.pos[0];
                         let dz = new_pos[1] - it.pos[1];
                         it.pos = new_pos;
@@ -1263,6 +1299,26 @@ pub fn map_input(
                     }
                 }
             }
+            change(app, None, |p, w| {
+                if let Some(edits) = edits_of_mut(p, s) {
+                    set_edit(edits, orig, |e| e.moved = Some(new_pos));
+                }
+                let made: Option<&[u64]> = match s {
+                    Step::Airfields => Some(&p.airfield_plan.made),
+                    Step::Castles => Some(&p.castle_plan.made),
+                    Step::Military => Some(&p.military_plan.made),
+                    Step::Camps => Some(&p.camps_plan.made),
+                    _ => None,
+                };
+                if let Some(made) = made {
+                    if let Some(g) = w.generators.iter_mut().find(|g| {
+                        made.contains(&g.id)
+                            && matches!(g.target, GenTarget::Point(gp) if (gp[0] - old_pos[0]).hypot(gp[1] - old_pos[1]) <= 80.0)
+                    }) {
+                        g.target = GenTarget::Point(new_pos);
+                    }
+                }
+            });
         }
         if ctx.input(|i| i.pointer.primary_released()) {
             app.planner.drag_site = None;

@@ -6,7 +6,7 @@
 //! frame the ruins instead of burying the courtyard.
 
 use super::fields::Survey;
-use super::{apply_edit, SiteEdit};
+use super::{apply_edit_tracked, SiteEdit};
 use crate::castle::{CastleGen, CastleSize, CastleStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -167,11 +167,13 @@ pub fn sites(land: &Survey, cfg: &Castles, job: &Job) -> Result<Vec<CastleSite>>
 
     let (mut c_left, mut k_left, mut r_left) = (cfg.citadels, cfg.keeps, cfg.ruins);
     let mut out: Vec<CastleSite> = Vec::new();
+    let mut used = vec![false; cfg.edits.len()];
+    let mut matched: Vec<bool> = Vec::new();
     for (prom, p, heading) in peaks {
         if c_left + k_left + r_left == 0 {
             break;
         }
-        if out.iter().any(|o| (o.pos[0] - p[0]).hypot(o.pos[1] - p[1]) < cfg.apart) {
+        if out.iter().any(|o| (o.orig[0] - p[0]).hypot(o.orig[1] - p[1]) < cfg.apart) {
             continue;
         }
         let size = if c_left > 0 {
@@ -184,8 +186,52 @@ pub fn sites(land: &Survey, cfg: &Castles, job: &Job) -> Result<Vec<CastleSite>>
             r_left -= 1;
             CastleSize::Ruin
         };
-        let (pos, off) = apply_edit(&cfg.edits, p);
+        let (pos, off, hit) = apply_edit_tracked(&cfg.edits, &mut used, p);
         out.push(CastleSite { size, pos, orig: p, heading, prominence: prom, off });
+        matched.push(hit);
+    }
+    let best_heading = |p: P| -> f32 {
+        let mut best_deg = 0.0f32;
+        let mut best_drop = f32::MAX;
+        for dk in 0..12 {
+            let deg = dk as f32 * 30.0;
+            let (s, c) = deg.to_radians().sin_cos();
+            let h0 = land.height.sample(p[0] + s * 34.0, p[1] + c * 34.0);
+            let h1 = land.height.sample(p[0] + s * 90.0, p[1] + c * 90.0);
+            let drop = h0 - h1;
+            if drop < best_drop {
+                best_drop = drop;
+                best_deg = deg;
+            }
+        }
+        best_deg
+    };
+    for (ei, e) in cfg.edits.iter().enumerate() {
+        if used[ei] || e.off {
+            continue;
+        }
+        let Some(moved) = e.moved else { continue };
+        let heading = best_heading(moved);
+        if let Some(slot) = matched.iter().rposition(|m| !*m) {
+            out[slot].pos = moved;
+            out[slot].orig = e.orig;
+            out[slot].heading = heading;
+            out[slot].off = false;
+            matched[slot] = true;
+        } else if out.len() < total as usize {
+            let size = if c_left > 0 {
+                c_left -= 1;
+                CastleSize::Citadel
+            } else if k_left > 0 {
+                k_left -= 1;
+                CastleSize::Keep
+            } else {
+                r_left = r_left.saturating_sub(1);
+                CastleSize::Ruin
+            };
+            out.push(CastleSite { size, pos: moved, orig: e.orig, heading, prominence: 0.0, off: false });
+            matched.push(true);
+        }
     }
     Ok(out)
 }

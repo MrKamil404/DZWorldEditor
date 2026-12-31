@@ -4,7 +4,7 @@
 //! [`GenTarget::Point`] target and a protective keep-out polygon on its shape layer.
 
 use super::fields::Survey;
-use super::{apply_edit, SiteEdit};
+use super::{apply_edit_tracked, SiteEdit};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::military::{MilitaryGen, MilitaryPurpose, MilitarySize, MilitaryStyle};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
@@ -160,6 +160,8 @@ pub fn sites(land: &Survey, cfg: &MilitaryPlan, job: &Job) -> Result<Vec<Militar
         (cfg.outposts, MilitarySize::Outpost, MilitaryPurpose::FieldCamp),
     ];
     let mut out: Vec<MilitarySite> = Vec::new();
+    let mut used = vec![false; cfg.edits.len()];
+    let mut matched: Vec<bool> = Vec::new();
     for &(_, p) in &cands {
         let Some(slot) = left.iter_mut().find(|l| l.0 > 0) else { break };
         if out.iter().any(|o| (o.orig[0] - p[0]).hypot(o.orig[1] - p[1]) < cfg.apart) {
@@ -167,7 +169,7 @@ pub fn sites(land: &Survey, cfg: &MilitaryPlan, job: &Job) -> Result<Vec<Militar
         }
         let radius = MilitaryGen::default_radius(slot.1, slot.2);
         let site_seed = cfg.seed.wrapping_mul(41).wrapping_add(out.len() as u64 + 1);
-        let (pos, off) = apply_edit(&cfg.edits, p);
+        let (pos, off, hit) = apply_edit_tracked(&cfg.edits, &mut used, p);
         out.push(MilitarySite {
             size: slot.1,
             purpose: slot.2,
@@ -177,7 +179,34 @@ pub fn sites(land: &Survey, cfg: &MilitaryPlan, job: &Job) -> Result<Vec<Militar
             seed: site_seed,
             off,
         });
+        matched.push(hit);
         slot.0 -= 1;
+    }
+    for (ei, e) in cfg.edits.iter().enumerate() {
+        if used[ei] || e.off {
+            continue;
+        }
+        let Some(moved) = e.moved else { continue };
+        if let Some(idx) = matched.iter().rposition(|m| !*m) {
+            out[idx].pos = moved;
+            out[idx].orig = e.orig;
+            out[idx].off = false;
+            matched[idx] = true;
+        } else if let Some(slot) = left.iter_mut().find(|l| l.0 > 0) {
+            let radius = MilitaryGen::default_radius(slot.1, slot.2);
+            let site_seed = cfg.seed.wrapping_mul(41).wrapping_add(out.len() as u64 + 1);
+            out.push(MilitarySite {
+                size: slot.1,
+                purpose: slot.2,
+                pos: moved,
+                orig: e.orig,
+                radius,
+                seed: site_seed,
+                off: false,
+            });
+            matched.push(true);
+            slot.0 -= 1;
+        }
     }
     Ok(out)
 }
