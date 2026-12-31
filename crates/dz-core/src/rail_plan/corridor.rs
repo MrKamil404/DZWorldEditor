@@ -165,6 +165,17 @@ impl Grid {
             let k = g.cell_at(stop.pos);
             g.stop[k] = Some(n);
         }
+        if !s.area.is_empty() {
+            let buf = if s.connect_outside { 220.0 } else { 0.0 };
+            for k in 0..side * side {
+                let p = at(k);
+                let inside = crate::planner::in_polygons(&s.area, p)
+                    || (buf > 0.0 && crate::planner::dist_to_polygons(&s.area, p) <= buf);
+                if !inside {
+                    g.shut[k] = true;
+                }
+            }
+        }
         g
     }
 
@@ -659,7 +670,7 @@ pub(super) fn lay_out(s: &RailSurvey, g: &RailwaysGen, job: &Job) -> Result<Rail
     }
     let mut grid = Grid::read(s, &stops);
     let mut edge_count = 0usize;
-    if g.to_edges && g.exits > 0 {
+    if g.to_edges && g.exits > 0 && s.area.is_empty() {
         for (k, p) in exits(&grid, &stops, g.max_grade, g.exits).into_iter().enumerate() {
             let c = grid.cell_at(p);
             if grid.stop[c].is_none() {
@@ -686,6 +697,15 @@ pub(super) fn lay_out(s: &RailSurvey, g: &RailwaysGen, job: &Job) -> Result<Rail
         in_net: HashSet::new(),
         joined,
     };
+    if !s.area.is_empty() && s.connect_outside {
+        for r in &s.rails {
+            for k in net.grid.cells_of(&r.line) {
+                if !net.grid.shut[k] && net.in_net.insert(k) {
+                    net.cells.push(k);
+                }
+            }
+        }
+    }
     if !all_indices.is_empty() {
         net.join(&all_indices, job)?;
         if town_indices.len() > 1 {

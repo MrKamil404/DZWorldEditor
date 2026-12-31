@@ -226,7 +226,17 @@ impl Survey {
                 land.objects.remove(*o);
             }
         }
-        Self { land, places: crate::places::everywhere(w), roads: w.road_lines().into_iter().map(|r| r.line).collect(), water: InlandWater::of(w, db) }
+        let area = w
+            .generators
+            .iter()
+            .find(|g| g.id == id)
+            .map(|g| crate::planner::target_polygons(w, &g.target))
+            .unwrap_or_default();
+        let places = crate::places::everywhere(w)
+            .into_iter()
+            .filter(|st| crate::planner::in_polygons(&area, st.pos))
+            .collect();
+        Self { land, places, roads: w.road_lines().into_iter().map(|r| r.line).collect(), water: InlandWater::of(w, db) }
     }
 }
 

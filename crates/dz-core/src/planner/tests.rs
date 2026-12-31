@@ -92,12 +92,12 @@ fn caves_go_into_the_foot_of_a_hill() {
     let Some(GeneratorKind::Biomes(b)) = w.generators.iter().find(|g| Some(g.id) == p.biomes.generator).map(|g| &g.kind) else { panic!() };
     assert_eq!(b.keep_off_areas(&w).len(), 5, "forests keep off the mouths");
     assert_eq!(digs::mouths(&w, &p.digs).len(), 5);
-    // Made again they are in the same places and replace those before.
+    // Made again they are in the same places, reusing matching generators in place and pruning extras.
     let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
     assert_eq!(found, digs::sites(&land, &p.digs, &Job::default()).unwrap());
     let again = put_digs(&mut w, &mut p, &found[..2], |_, k| k.to_string());
     assert_eq!(w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Underground(_))).count(), 2);
-    assert!(again.iter().all(|i| !made.contains(i)));
+    assert_eq!(again, made[..2].to_vec());
 }
 
 #[test]
@@ -340,6 +340,200 @@ fn long_caves_stay_inside_map_and_never_intersect() {
         }
     }
     assert!(max_len >= 400.0, "expected passages >= 400 m, max was {max_len:.1} m");
+}
+
+#[test]
+fn multi_site_overrides_apply_and_persist_across_put() {
+    use crate::airfield::{AirfieldGen, AirfieldKind, AirfieldSize, AirfieldStyle};
+    use crate::camp::{CampGen, CampStyle};
+    use crate::castle::{CastleGen, CastleSize, CastleStyle};
+    use crate::military::{MilitaryGen, MilitaryPurpose, MilitarySize, MilitaryStyle};
+    use crate::underground::{UndergroundGen, UndergroundStyle};
+
+    let mut w = flat();
+    let mut p = Planner::of(&w);
+
+    // 1. Airfields
+    let mut custom_af = AirfieldGen::preset(AirfieldKind::Military, AirfieldStyle::Chernarus, AirfieldSize::Major);
+    custom_af.runway_length = 1750.0;
+    custom_af.runway_width = 52.0;
+    custom_af.heading = Some(45.0);
+    set_override(&mut p.airfield_plan.overrides, [1200.0, 1200.0], Some("Custom AFB".into()), custom_af.clone());
+    let af_site = airfields::AirfieldSite {
+        kind: AirfieldKind::Military,
+        size: AirfieldSize::Base,
+        pos: [1200.0, 1200.0],
+        orig: [1200.0, 1200.0],
+        heading: 0.0,
+        length: 900.0,
+        width: 30.0,
+        seed: 1,
+        side: 1.0,
+        off: false,
+    };
+    let af_ids = put_airfields(&mut w, &mut p, &[af_site.clone()], |_, n| format!("AF {n}"));
+    assert_eq!(af_ids.len(), 1);
+    let inst = w.generators.iter().find(|g| g.id == af_ids[0]).unwrap();
+    assert_eq!(inst.name, "Custom AFB");
+    let GeneratorKind::Airfield(af_now) = &inst.kind else { panic!() };
+    assert_eq!(af_now.runway_length, 1750.0);
+    assert_eq!(af_now.runway_width, 52.0);
+    assert_eq!(af_now.heading, Some(45.0));
+    // Re-running put without override still keeps direct edits on the generator instance.
+    clear_override(&mut p.airfield_plan.overrides, [1200.0, 1200.0]);
+    if let Some(GeneratorKind::Airfield(af_mut)) = w.generators.iter_mut().find(|g| g.id == af_ids[0]).map(|g| &mut g.kind) {
+        af_mut.runway_length = 1600.0;
+    }
+    let af_ids2 = put_airfields(&mut w, &mut p, &[af_site], |_, n| format!("AF {n}"));
+    assert_eq!(af_ids2, af_ids, "should update generator in place");
+    let GeneratorKind::Airfield(af_after) = &w.generators.iter().find(|g| g.id == af_ids[0]).unwrap().kind else { panic!() };
+    assert_eq!(af_after.runway_length, 1600.0);
+
+    // 2. Castles
+    let mut custom_cs = CastleGen::preset(CastleStyle::Chernarus, CastleSize::Citadel);
+    custom_cs.seed = 777;
+    custom_cs.heading = Some(120.0);
+    set_override(&mut p.castle_plan.overrides, [2000.0, 2000.0], None, custom_cs);
+    let cs_site = castles::CastleSite { size: CastleSize::Ruin, pos: [2000.0, 2000.0], orig: [2000.0, 2000.0], heading: 0.0, prominence: 15.0, off: false };
+    let cs_ids = put_castles(&mut w, &mut p, &[cs_site.clone()], |_, n| format!("CS {n}"));
+    let GeneratorKind::Castle(cs_now) = &w.generators.iter().find(|g| g.id == cs_ids[0]).unwrap().kind else { panic!() };
+    assert_eq!((cs_now.size, cs_now.seed, cs_now.heading), (CastleSize::Citadel, 777, Some(120.0)));
+    let cs_ids2 = put_castles(&mut w, &mut p, &[cs_site], |_, n| format!("CS {n}"));
+    assert_eq!(cs_ids2, cs_ids);
+
+    // 3. Military
+    let mut custom_mil = MilitaryGen::preset(MilitaryStyle::Chernarus, MilitarySize::Complex, MilitaryPurpose::CommandRadar);
+    custom_mil.radius = 210.0;
+    set_override(&mut p.military_plan.overrides, [2800.0, 1400.0], None, custom_mil);
+    let mil_site = military::MilitarySite { size: MilitarySize::Outpost, purpose: MilitaryPurpose::FieldCamp, pos: [2800.0, 1400.0], orig: [2800.0, 1400.0], radius: 60.0, seed: 1, off: false };
+    let mil_ids = put_military(&mut w, &mut p, &[mil_site.clone()], |_, n| format!("MIL {n}"));
+    let GeneratorKind::Military(mil_now) = &w.generators.iter().find(|g| g.id == mil_ids[0]).unwrap().kind else { panic!() };
+    assert_eq!((mil_now.size, mil_now.purpose, mil_now.radius), (MilitarySize::Complex, MilitaryPurpose::CommandRadar, 210.0));
+    let mil_ids2 = put_military(&mut w, &mut p, &[mil_site], |_, n| format!("MIL {n}"));
+    assert_eq!(mil_ids2, mil_ids);
+
+    // 4. Camps
+    let mut custom_cp = CampGen::preset(CampStyle::Chernarus);
+    custom_cp.radius = 123.0;
+    custom_cp.seed = 42;
+    set_override(&mut p.camps_plan.overrides, [1400.0, 2800.0], None, custom_cp);
+    let cp_site = camps::CampSite { pos: [1400.0, 2800.0], orig: [1400.0, 2800.0], radius: 70.0, seed: 1, off: false };
+    let cp_ids = put_camps(&mut w, &mut p, &[cp_site.clone()], |n| format!("Camp {n}"));
+    let GeneratorKind::SummerCamp(cp_now) = &w.generators.iter().find(|g| g.id == cp_ids[0]).unwrap().kind else { panic!() };
+    assert_eq!((cp_now.radius, cp_now.seed), (123.0, 42));
+    let cp_ids2 = put_camps(&mut w, &mut p, &[cp_site], |n| format!("Camp {n}"));
+    assert_eq!(cp_ids2, cp_ids);
+
+    // 5. Digs (caves / mine adits)
+    let mut custom_ug = UndergroundGen::mine();
+    custom_ug.height = 6.5;
+    custom_ug.seed = 99;
+    set_override(&mut p.digs.overrides, [900.0, 900.0], Some("Deep Mine".into()), custom_ug);
+    let dig = digs::Dig { mine: false, line: vec![[900.0, 900.0], [960.0, 900.0]], orig: [900.0, 900.0], off: false };
+    let dg_ids = put_digs(&mut w, &mut p, &[dig.clone()], |_, n| format!("Dig {n}"));
+    let dg_inst = w.generators.iter().find(|g| g.id == dg_ids[0]).unwrap();
+    assert_eq!(dg_inst.name, "Deep Mine");
+    let GeneratorKind::Underground(ug_now) = &dg_inst.kind else { panic!() };
+    assert_eq!((ug_now.style, ug_now.height, ug_now.seed), (UndergroundStyle::Mine, 6.5, 99));
+    let dg_ids2 = put_digs(&mut w, &mut p, &[dig], |_, n| format!("Dig {n}"));
+    assert_eq!(dg_ids2, dg_ids);
+}
+
+#[test]
+fn planned_town_settings_apply_and_survive_places_put() {
+    use crate::places::{self, Place, PlacesGen};
+    use crate::town::{TownGen, TownRegion, TownSize};
+
+    let mut w = flat();
+    let mut custom = TownGen::preset(TownRegion::Livonia, TownSize::SmallTown);
+    custom.seed = 54321;
+    let mut pg = PlacesGen::default();
+    pg.region = TownRegion::Chernarus;
+    pg.places.push(Place {
+        id: 101,
+        name: "CustomTown".into(),
+        pos: [1500.0, 1500.0],
+        size: TownSize::SmallTown,
+        kept: true,
+        settings: Some(Box::new(custom)),
+        ..Default::default()
+    });
+    let places_id = 55;
+    w.generators.push(GeneratorInstance::new(places_id, "Places".into(), GeneratorKind::Places(Box::new(pg)), GenTarget::Map));
+
+    let out = places::put(&mut w, places_id, None);
+    assert_eq!(out.towns.len(), 1);
+    let town_id = out.towns[0];
+    let GeneratorKind::Town(t_now) = &w.generators.iter().find(|g| g.id == town_id).unwrap().kind else { panic!() };
+    assert_eq!((t_now.region, t_now.seed), (TownRegion::Livonia, 54321));
+
+    // Subsequent places::put must not wipe the town's custom settings.
+    places::put(&mut w, places_id, None);
+    let GeneratorKind::Town(t_after) = &w.generators.iter().find(|g| g.id == town_id).unwrap().kind else { panic!() };
+    assert_eq!((t_after.region, t_after.seed), (TownRegion::Livonia, 54321));
+}
+
+#[test]
+fn planner_serde_backwards_compatible_with_overrides() {
+    let old: Planner = serde_json::from_str(r#"{"airfield_plan":{"military":2},"digs":{"caves":4}}"#).unwrap();
+    assert_eq!(old.airfield_plan.military, 2);
+    assert!(old.airfield_plan.overrides.is_empty());
+    assert_eq!(old.digs.caves, 4);
+    assert!(old.digs.overrides.is_empty());
+    assert_eq!(old.general.target, GenTarget::Map);
+    assert!(old.general.connect_outside);
+    let serialized = serde_json::to_string(&Planner::default()).unwrap();
+    assert!(!serialized.contains("overrides"), "empty overrides should be omitted");
+}
+
+#[test]
+fn planner_shape_scope_limits_sites_and_syncs_targets() {
+    use crate::shapes::{MapShape, ShapeKind};
+    let mut w = flat();
+    let poly = vec![[200.0, 200.0], [1800.0, 200.0], [1800.0, 1800.0], [200.0, 1800.0]];
+    w.shape_layers.push(ShapeLayer {
+        name: "Region".into(),
+        visible: true,
+        shapes: vec![MapShape { kind: ShapeKind::Polygon, points: poly.clone(), attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None }],
+    });
+    let mut p = Planner::of(&w);
+    p.general.target = GenTarget::Shape { layer: "Region".into(), index: 0 };
+    p.ensure(&mut w, Step::Places, "Places");
+    p.ensure(&mut w, Step::Roads, "Roads");
+    p.ensure(&mut w, Step::Biomes, "Biomes");
+    p.sync_targets(&mut w);
+    w.meta.planner = Some(p.clone());
+
+    for s in [Step::Places, Step::Roads, Step::Biomes] {
+        let id = p.generator(s).unwrap();
+        let g = w.generators.iter().find(|g| g.id == id).unwrap();
+        assert_eq!(g.target, p.general.target, "{s:?} target should match general.target");
+    }
+
+    // Airfields must stay inside the polygon.
+    let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    assert_eq!(land.area.len(), 1);
+    let af_sites = airfields::sites(&land, &airfields::Airfields { military: 1, civilian: 1, apart: 400.0, ..Default::default() }, &Job::default()).unwrap();
+    for s in &af_sites {
+        assert!(in_polygons(&land.area, s.pos), "airfield outside shape: {:?}", s.pos);
+    }
+
+    // Places must choose settlements only inside the polygon.
+    let places_id = p.generator(Step::Places).unwrap();
+    let ps = crate::places::Survey::of(&w, Some(places_id));
+    let mut pg = crate::places::PlacesGen { cities: 0, towns: 1, villages: 2, hamlets: 0, border: 80.0, apart: 120.0, ..Default::default() };
+    pg.fit_counts_in(&w, &ps.area);
+    let chosen = crate::places::choose(&ps, &pg, &Job::default()).unwrap();
+    assert!(!chosen.places.is_empty());
+    for pl in &chosen.places {
+        assert!(in_polygons(&ps.area, pl.pos), "place outside shape: {:?}", pl.pos);
+    }
+
+    // Road plan must ignore stops outside the polygon.
+    w.keypoints.push(crate::keypoints::KeyPoint { name: "Outside".into(), kind: "NameCity".into(), x: 3400.0, z: 3400.0, width: 100.0, height: 100.0, text: "Outside".into(), ..Default::default() });
+    let roads_id = p.generator(Step::Roads).unwrap();
+    let rs = crate::road_plan::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()), Some(roads_id));
+    assert!(rs.stops.iter().all(|s| in_polygons(&rs.area, s.pos)), "outside stop leaked into road_plan::Survey");
 }
 
 #[test]

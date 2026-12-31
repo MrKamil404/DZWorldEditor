@@ -5,10 +5,10 @@
 //! so the ground has to be level before the mouth, about even across it, and rise fast behind
 //! it; from there on the hill has to stay higher than the roof all along the line.
 use super::fields::Survey;
-use super::{apply_edit_tracked, SiteEdit};
+use super::{apply_edit_tracked, find_override, SiteEdit, SiteOverride};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
-use crate::underground::UndergroundGen;
+use crate::underground::{UndergroundGen, UndergroundStyle};
 use crate::world::World;
 use crate::Job;
 use anyhow::Result;
@@ -38,11 +38,13 @@ pub struct Digs {
     pub made: Vec<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<SiteEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<SiteOverride<UndergroundGen>>,
 }
 
 impl Default for Digs {
     fn default() -> Self {
-        Self { caves: 3, mines: 2, length: [50.0, 110.0], apart: 500.0, seed: 1, keep: false, layer: String::new(), made: Vec::new(), edits: Vec::new() }
+        Self { caves: 3, mines: 2, length: [50.0, 110.0], apart: 500.0, seed: 1, keep: false, layer: String::new(), made: Vec::new(), edits: Vec::new(), overrides: Vec::new() }
     }
 }
 
@@ -143,7 +145,7 @@ pub fn sites(land: &Survey, d: &Digs, job: &Job) -> Result<Vec<Dig>> {
     let in_bounds = |p: P| p.iter().all(|v| *v >= MAP_MARGIN && *v <= size - MAP_MARGIN);
     let free = |p: P| {
         let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
-        in_bounds(p) && !barred[at(p[1]) * side + at(p[0])]
+        in_bounds(p) && land.contains(p) && !barred[at(p[1]) * side + at(p[0])]
     };
     let h = |p: P| land.height.sample(p[0], p[1]);
     let on = |p: P, d: P, by: f32| [p[0] + d[0] * by, p[1] + d[1] * by];
@@ -284,6 +286,11 @@ pub fn sites(land: &Survey, d: &Digs, job: &Job) -> Result<Vec<Dig>> {
             matched[idx] = true;
         }
     }
+    for dig in &mut out {
+        if let Some(ov) = find_override(&d.overrides, dig.orig) {
+            dig.mine = ov.settings.style == UndergroundStyle::Mine;
+        }
+    }
     Ok(out)
 }
 
@@ -303,7 +310,21 @@ pub fn put(w: &mut World, d: &mut Digs, digs: &[Dig], name: impl Fn(bool, usize)
         let taken = |n: &str| w.shape_layers.iter().any(|l| l.name == n);
         d.layer = std::iter::once("Caves and adits".to_string()).chain((2..).map(|k| format!("Caves and adits {k}"))).find(|n| !taken(n)).unwrap_or_default();
     }
-    w.generators.retain(|g| !d.made.contains(&g.id));
+    let mut existing: Vec<(u64, String, P, UndergroundGen)> = w
+        .generators
+        .iter()
+        .filter(|g| d.made.contains(&g.id))
+        .filter_map(|g| {
+            let (GenTarget::Shape { layer, index }, GeneratorKind::Underground(ug)) = (&g.target, &g.kind) else { return None };
+            let p = w
+                .shape_layers
+                .iter()
+                .find(|l| l.name == *layer)
+                .and_then(|l| l.shapes.get(*index))
+                .and_then(|s| s.points.first().copied())?;
+            Some((g.id, g.name.clone(), p, ug.clone()))
+        })
+        .collect();
     let active: Vec<&Dig> = digs.iter().filter(|d| !d.off).collect();
     let shape = |kind, points| MapShape { kind, points, attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None };
     let mut shapes: Vec<MapShape> = active.iter().map(|d| shape(ShapeKind::Polyline, d.line.clone())).collect();
@@ -319,13 +340,45 @@ pub fn put(w: &mut World, d: &mut Digs, digs: &[Dig], name: impl Fn(bool, usize)
         None => w.shape_layers.push(ShapeLayer { name: d.layer.clone(), visible: true, shapes }),
     }
     let mut count = [0usize; 2];
-    d.made = active.iter().enumerate().map(|(index, dig)| {
+    let mut new_made = Vec::with_capacity(active.len());
+    for (index, dig) in active.iter().enumerate() {
         count[dig.mine as usize] += 1;
-        let seed = (d.seed as u32).wrapping_mul(31).wrapping_add(index as u32 + 1);
-        let g = UndergroundGen { seed, ..if dig.mine { UndergroundGen::mine() } else { UndergroundGen::cave() } };
+        let ov = find_override(&d.overrides, dig.orig);
+        let mouth = dig.line[0];
+        let prev_idx = existing
+            .iter()
+            .enumerate()
+            .filter_map(|(j, (_, _, ep, _))| {
+                let dist = (ep[0] - mouth[0]).hypot(ep[1] - mouth[1]).min((ep[0] - dig.orig[0]).hypot(ep[1] - dig.orig[1]));
+                (dist <= 80.0).then_some((j, dist))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(j, _)| j);
+        let matched = prev_idx.map(|j| existing.remove(j));
+        let gen = if let Some(ov) = ov {
+            ov.settings.clone()
+        } else if let Some((_, _, _, ref prev_gen)) = matched {
+            prev_gen.clone()
+        } else {
+            let seed = (d.seed as u32).wrapping_mul(31).wrapping_add(index as u32 + 1);
+            UndergroundGen { seed, ..if dig.mine { UndergroundGen::mine() } else { UndergroundGen::cave() } }
+        };
+        let target = GenTarget::Shape { layer: d.layer.clone(), index };
+        if let Some((old_id, old_name, _, _)) = matched {
+            if let Some(inst) = w.generators.iter_mut().find(|g| g.id == old_id) {
+                inst.name = ov.and_then(|o| o.name.clone()).unwrap_or(old_name);
+                inst.target = target;
+                inst.kind = GeneratorKind::Underground(gen);
+                new_made.push(old_id);
+                continue;
+            }
+        }
         let id = new_id();
-        w.generators.push(GeneratorInstance::new(id, name(dig.mine, count[dig.mine as usize]), GeneratorKind::Underground(g), GenTarget::Shape { layer: d.layer.clone(), index }));
-        id
-    }).collect();
+        let label = ov.and_then(|o| o.name.clone()).unwrap_or_else(|| name(dig.mine, count[dig.mine as usize]));
+        w.generators.push(GeneratorInstance::new(id, label, GeneratorKind::Underground(gen), target));
+        new_made.push(id);
+    }
+    let old_made = std::mem::replace(&mut d.made, new_made);
+    w.generators.retain(|g| !old_made.contains(&g.id) || d.made.contains(&g.id));
     d.made.clone()
 }

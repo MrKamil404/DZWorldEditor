@@ -64,9 +64,16 @@ pub struct Survey {
     pub places: Vec<Standing>,
     /// Roads, buildings and water.
     pub keep_out: KeepOut,
+    /// Optional shape polygons restricting the planner scope; empty means whole map.
+    pub area: Vec<Vec<[f32; 2]>>,
 }
 
 impl Survey {
+    /// Returns `true` when `p` lies inside the planner's area (or on the whole map when empty).
+    pub fn contains(&self, p: [f32; 2]) -> bool {
+        crate::planner::in_polygons(&self.area, p)
+    }
+
     /// The map as it is. The buildings are left to be put in, as they are measured by reading
     /// their models.
     pub fn of(w: &World, db: &crate::model_info::ModelDb) -> Self {
@@ -75,7 +82,12 @@ impl Survey {
         // Without biomes yet it is what they come with.
         let biomes = w.generators.iter().filter_map(|g| if let crate::library::GeneratorKind::Biomes(b) = &g.kind { Some(b.beach.top()) } else { None });
         let beach = biomes.reduce(f32::max).unwrap_or_else(|| crate::biomes::BeachSettings::default().top());
-        Self { height: w.height.clone(), sea: w.meta.sea_level, beach, places: crate::places::everywhere(w), keep_out: KeepOut { roads, areas: water, ..Default::default() } }
+        let area = w.meta.planner.as_ref().map(|p| p.area_polygons(w)).unwrap_or_default();
+        let mut places = crate::places::everywhere(w);
+        if !area.is_empty() {
+            places.retain(|s| crate::planner::in_polygons(&area, s.pos));
+        }
+        Self { height: w.height.clone(), sea: w.meta.sea_level, beach, places, keep_out: KeepOut { roads, areas: water, ..Default::default() }, area }
     }
 }
 
@@ -98,7 +110,7 @@ pub fn outlines(land: &Survey, f: &Farmland, job: &Job) -> Result<Vec<MapShape>>
     let (fine, blocked) = keep_out.raster(size);
     let free = |x: f32, z: f32| {
         let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(fine - 1);
-        !blocked[at(z) * fine + at(x)]
+        land.contains([x, z]) && !blocked[at(z) * fine + at(x)]
     };
     let steep = f.max_slope.clamp(0.5, 60.0).to_radians().tan();
     // A field ends a little over the beach, never on it.

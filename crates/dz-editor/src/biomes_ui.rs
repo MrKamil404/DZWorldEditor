@@ -1220,7 +1220,7 @@ pub(super) fn ask_surfaces(app: &mut App, id: u64, target: BiomeApplyTarget) -> 
             let drive = &app.settings.tools.work_drive;
             let items = missing.into_iter().map(|(m, _)| {
                 let exists = drive.join(&m.material).is_file();
-                (m, exists, exists)
+                crate::app::BiomeLayerChoice { missing: m, add: exists, exists, replace: String::new() }
             }).collect();
             let name = d.world.generators.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default();
             app.dialog = Dialog::BiomeLayers(BiomeLayersDialog { name, target, items });
@@ -1485,9 +1485,9 @@ pub fn script(app: &mut App, arg: &str) {
             }
             run(app, id);
             if let Dialog::BiomeLayers(d) = &app.dialog {
-                let (target, add) = (d.target.clone(), d.items.iter().filter(|i| i.2).map(|i| i.0.clone()).collect());
+                let (target, add) = (d.target.clone(), d.items.iter().filter(|i| i.exists).map(|i| i.missing.clone()).collect());
                 app.dialog = Dialog::None;
-                finish_biome_apply(app, target, add);
+                finish_biome_apply(app, target, add, Vec::new());
             }
         }
         _ => {

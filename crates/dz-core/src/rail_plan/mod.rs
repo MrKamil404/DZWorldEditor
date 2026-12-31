@@ -389,6 +389,10 @@ pub struct RailSurvey {
     pub water: crate::gen::InlandWater,
     /// Building centres and half-extents.
     pub buildings: Vec<([f32; 2], f32)>,
+    /// Optional shape polygons restricting the planner scope; empty means whole map.
+    pub area: Vec<Vec<[f32; 2]>>,
+    /// When `area` is non-empty, allow connecting to nearby existing tracks outside the border.
+    pub connect_outside: bool,
 }
 
 impl RailSurvey {
@@ -439,7 +443,18 @@ impl RailSurvey {
                     .then(|| ([o.x, o.z], (i.max[0] - i.min[0]).max(i.max[2] - i.min[2]) * 0.5 * o.scale))
             })
             .collect();
-        let all_stops = crate::places::everywhere(w);
+        let area = id
+            .and_then(|id| w.generators.iter().find(|g| g.id == id))
+            .map(|g| crate::planner::target_polygons(w, &g.target))
+            .unwrap_or_default();
+        let connect_outside = w.meta.planner.as_ref().map_or(true, |p| p.general.connect_outside);
+        let all_stops: Vec<Standing> = crate::places::everywhere(w)
+            .into_iter()
+            .filter(|st| crate::planner::in_polygons(&area, st.pos))
+            .collect();
+        if !area.is_empty() && !connect_outside {
+            rails.retain(|r| r.line.iter().any(|p| crate::planner::in_polygons(&area, *p)));
+        }
         RailSurvey {
             height,
             sea: w.meta.sea_level,
@@ -450,6 +465,8 @@ impl RailSurvey {
             net,
             water: crate::gen::InlandWater::of(w, db),
             buildings,
+            area,
+            connect_outside,
         }
     }
 }
@@ -475,6 +492,17 @@ pub fn layout_key(w: &World, id: u64, g: &RailwaysGen) -> u64 {
     for e in w.road_net.edges.iter().filter(|e| !own.net_roads.contains(&e.id)) {
         [e.a, e.b].iter().filter_map(|n| w.road_net.node(*n)).for_each(|n| point(&n.pos));
     }
+    if let Some(g_inst) = w.generators.iter().find(|x| x.id == id) {
+        let area = crate::planner::target_polygons(w, &g_inst.target);
+        for poly in &area {
+            poly.len().hash(&mut h);
+            for p in poly {
+                p[0].to_bits().hash(&mut h);
+                p[1].to_bits().hash(&mut h);
+            }
+        }
+    }
+    w.meta.planner.as_ref().map_or(true, |p| p.general.connect_outside).hash(&mut h);
     serde_json::to_string(&(
         (
             g.stop_mode,

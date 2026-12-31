@@ -30618,5 +30618,90 @@
     "pl": "Wieże wartownicze",
     "de": "Wachtürme",
     "ru": "Сторожевые вышки"
+  },
+  "On the map": {
+    "pl": "Na mapie",
+    "de": "Auf der Karte",
+    "ru": "На карте"
+  },
+  "Planned": {
+    "pl": "Planowane",
+    "de": "Geplant",
+    "ru": "Запланировано"
+  },
+  "Manual": {
+    "pl": "Ręczne",
+    "de": "Manuell",
+    "ru": "Вручную"
+  },
+  "None on the map yet.": {
+    "pl": "Nie ma jeszcze żadnych na mapie.",
+    "de": "Noch keine auf der Karte.",
+    "ru": "На карте пока нет ни одного."
+  },
+  "Finding sites...": {
+    "pl": "Szukanie miejsc...",
+    "de": "Suche Standorte...",
+    "ru": "Поиск мест..."
+  },
+  "No additional planned items.": {
+    "pl": "Brak dodatkowych planowanych elementów.",
+    "de": "Keine weiteren geplanten Elemente.",
+    "ru": "Нет дополнительных запланированных элементов."
+  },
+  "Click an item to edit its full generator settings.": {
+    "pl": "Kliknij element, aby edytować pełne ustawienia jego generatora.",
+    "de": "Element anklicken, um alle Generatoreinstellungen zu bearbeiten.",
+    "ru": "Нажмите на элемент, чтобы изменить все настройки его генератора."
+  },
+  "Generate this item": {
+    "pl": "Generuj ten element",
+    "de": "Dieses Element erzeugen",
+    "ru": "Создать этот элемент"
+  },
+  "Reset custom settings": {
+    "pl": "Przywróć domyślne ustawienia elementu",
+    "de": "Eigene Einstellungen zurücksetzen",
+    "ru": "Сбросить свои настройки"
+  },
+  "Edit town settings": {
+    "pl": "Edytuj ustawienia miejscowości",
+    "de": "Ortschaftseinstellungen bearbeiten",
+    "ru": "Настроить населённый пункт"
+  },
+  "Makes a whole map step by step with the generators of the editor. Choose whether the planner works on the whole map or only inside a shape.": {
+    "pl": "Tworzy całą mapę krok po kroku za pomocą generatorów edytora. Wybierz, czy planer działa na całej mapie, czy tylko wewnątrz kształtu.",
+    "de": "Erstellt eine ganze Karte Schritt für Schritt mit den Generatoren des Editors. Wähle, ob der Planer auf der ganzen Karte oder nur in einer Form arbeitet.",
+    "ru": "Создаёт всю карту шаг за шагом генераторами редактора. Выберите, работает ли планировщик по всей карте или только внутри фигуры."
+  },
+  "The chosen target has no polygons yet. Draw a polygon on that layer or select a polygon shape.": {
+    "pl": "Wybrany cel nie ma jeszcze żadnych poligonów. Narysuj poligon na tej warstwie albo zaznacz kształt poligonowy.",
+    "de": "Das gewählte Ziel hat noch keine Polygone. Zeichne ein Polygon auf dieser Ebene oder wähle eine Polygonform aus.",
+    "ru": "У выбранной цели пока нет полигонов. Нарисуйте полигон на этом слое или выберите полигональную фигуру."
+  },
+  "Connect roads and railways to existing ones outside the shape": {
+    "pl": "Łącz drogi i tory z istniejącymi poza kształtem",
+    "de": "Straßen und Schienen mit bestehenden außerhalb der Form verbinden",
+    "ru": "Соединять дороги и пути с существующими за пределами фигуры"
+  },
+  "When enabled, roads and railways built inside the shape can connect to nearby existing roads and tracks outside its border.": {
+    "pl": "Gdy włączone, drogi i tory budowane wewnątrz kształtu mogą dopinać się do pobliskich istniejących dróg i torów poza jego granicą.",
+    "de": "Wenn aktiviert, können Straßen und Schienen innerhalb der Form an nahegelegene bestehende Wege und Gleise außerhalb der Grenze anschließen.",
+    "ru": "Когда включено, дороги и пути внутри фигуры могут подключаться к ближайшим существующим дорогам и путям за её границей."
+  },
+  "Add new": {
+    "pl": "Dodaj nową",
+    "de": "Neu hinzufügen",
+    "ru": "Добавить новую"
+  },
+  "Apply selected": {
+    "pl": "Zastosuj wybrane",
+    "de": "Ausgewählte anwenden",
+    "ru": "Применить выбранные"
+  },
+  "Use an existing surface layer from this project instead of adding a new one.": {
+    "pl": "Użyj istniejącej warstwy powierzchni z tego projektu zamiast dodawać nową.",
+    "de": "Vorhandene Oberflächenschicht aus diesem Projekt verwenden, statt eine neue hinzuzufügen.",
+    "ru": "Использовать существующий слой поверхности из этого проекта вместо добавления нового."
   }
 }

@@ -2823,6 +2823,27 @@ fn instance_details_in_panel(app: &mut App, ui: &mut egui::Ui, id: u64) {
     ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id, None, true));
 }
 
+/// Renders the full generator settings panel inline for a planned or existing item.
+/// Returns `true` when any setting changed.
+pub(super) fn edit_kind_inline(app: &mut App, ui: &mut egui::Ui, kind: &mut GeneratorKind, id: Option<u64>) -> bool {
+    let user = if let GeneratorKind::Forest(f) = &*kind { f.user_presets.clone() } else { Vec::new() };
+    let mut cx = context(app, &user);
+    cx.can_pick = false;
+    cx.hide_seed = false;
+    cx.town = town_ui::panel_context(app, kind, id);
+    cx.camp = camp_ui::panel_context(app, kind, id);
+    cx.military = military_ui::panel_context(app, kind, id);
+    cx.airfield = airfield_ui::panel_context(app, kind, id);
+    cx.runway = runway_ui::panel_context(app, kind, id);
+    cx.castle = castle_ui::panel_context(app, kind, id);
+    let before = serde_json::to_string(kind).unwrap_or_default();
+    ui.push_id(("inline_kind", id.unwrap_or(0)), |ui| {
+        let _ = kind_ui(ui, kind, &cx);
+    });
+    let after = serde_json::to_string(kind).unwrap_or_default();
+    before != after
+}
+
 /// The settings of a generator alone, for a step of the planner.
 fn step_details(app: &mut App, ui: &mut egui::Ui, id: u64, step: dz_core::planner::Step) {
     ui.push_id(("gen_step", id), |ui| instance_details_inner(app, ui, id, Some(step), false));
@@ -2926,7 +2947,22 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     let ivy = matches!(g.kind, GeneratorKind::Ivy(_));
     let biome_names = biomes_ui::names(&g.kind);
+    let is_planned_site_kind = matches!(
+        g.kind,
+        GeneratorKind::Airfield(_)
+            | GeneratorKind::Castle(_)
+            | GeneratorKind::Military(_)
+            | GeneratorKind::SummerCamp(_)
+            | GeneratorKind::Underground(_)
+    );
+    let kind_before = is_planned_site_kind
+        .then(|| serde_json::to_string(&g.kind).unwrap_or_default());
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    let sync_kind = kind_before.is_some_and(|before| serde_json::to_string(&g.kind).unwrap_or_default() != before);
+    if sync_kind {
+        dz_core::planner::sync_edited_generator(&mut doc.world, id);
+    }
+    let g = &mut doc.world.generators[index];
     if matches!(g.kind, GeneratorKind::Lakes(_)) && app.lakes_preview.for_id == id {
         if app.lakes_preview.busy() {
             ui.weak(t("Finding hollows..."));
@@ -2965,6 +3001,9 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     biomes_ui::apply(app, biomes_ui::Owner::Map(id), &cx);
     landform_ui::apply(app, &cx);
     places_ui::apply(app, id, &cx);
+    if app.doc.as_ref().is_some_and(|d| d.world.generators.iter().any(|g| g.id == id && matches!(g.kind, GeneratorKind::Places(_)))) {
+        places_ui::edit_selected_place(app, ui, id);
+    }
     road_plan_ui::apply(app, id, &cx);
     rail_plan_ui::apply(app, id, &cx);
     if let Some(k) = cx.pick.take() {
@@ -3170,19 +3209,25 @@ pub fn request_biome_apply(app: &mut App, biome_index: usize, target: crate::app
     let m = dz_core::biomes::build_rules(&doc.world, b);
     let name = biomes_ui::name_of(b);
     if m.missing.is_empty() {
-        finish_biome_apply(app, target, Vec::new());
+        finish_biome_apply(app, target, Vec::new(), Vec::new());
     } else {
         let drive = &app.settings.tools.work_drive;
         let items = m.missing.into_iter().map(|ms| {
             let exists = drive.join(&ms.material).is_file();
-            (ms, exists, exists)
+            crate::app::BiomeLayerChoice { missing: ms, add: exists, exists, replace: String::new() }
         }).collect();
         app.dialog = crate::app::Dialog::BiomeLayers(crate::app::BiomeLayersDialog { name, target, items });
     }
 }
 
-/// Adds any chosen missing surface layers to the project, then goes on with what needed them.
-pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, to_add: Vec<dz_core::biomes::MissingSurface>) {
+/// Adds any chosen missing surface layers, applies any existing-layer remaps, then goes on with
+/// what needed them.
+pub fn finish_biome_apply(
+    app: &mut App,
+    target: crate::app::BiomeApplyTarget,
+    to_add: Vec<dz_core::biomes::MissingSurface>,
+    remaps: Vec<(String, String)>,
+) {
     if !to_add.is_empty() {
         let mut added = 0usize;
         let mut full = false;
@@ -3208,15 +3253,43 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
         }
     }
     let biome_index = match target {
-        crate::app::BiomeApplyTarget::Run(id) => return biomes_ui::go_on(app, id),
-        crate::app::BiomeApplyTarget::Plan(id) => return biomes_ui::decline_rest(app, id),
-        crate::app::BiomeApplyTarget::PlantFloors => return crate::maskmods::plant_floors_go_on(app),
+        crate::app::BiomeApplyTarget::Run(id) => {
+            if !remaps.is_empty() {
+                if let Some(d) = &mut app.doc {
+                    if let Some(GeneratorKind::Biomes(b)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                        b.remap_surfaces(&remaps);
+                    }
+                    d.history.revision += 1;
+                }
+            }
+            return biomes_ui::go_on(app, id);
+        }
+        crate::app::BiomeApplyTarget::Plan(id) => {
+            if !remaps.is_empty() {
+                if let Some(d) = &mut app.doc {
+                    if let Some(GeneratorKind::Biomes(b)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                        b.remap_surfaces(&remaps);
+                    }
+                    d.history.revision += 1;
+                }
+            }
+            return biomes_ui::decline_rest(app, id);
+        }
+        crate::app::BiomeApplyTarget::PlantFloors => {
+            for (mat, layer) in remaps {
+                app.plant_floor_remaps.insert(mat.to_ascii_lowercase(), layer);
+            }
+            return crate::maskmods::plant_floors_go_on(app);
+        }
         crate::app::BiomeApplyTarget::Instance(_, b) | crate::app::BiomeApplyTarget::LibraryGenerator(_, b) => b,
     };
-    let Some(b) = dz_core::biomes::get(&app.library.biomes, biome_index) else { return };
+    let Some(mut b) = dz_core::biomes::get(&app.library.biomes, biome_index).cloned() else { return };
+    if !remaps.is_empty() {
+        dz_core::biomes::remap_biome_surfaces(&mut b, &remaps);
+    }
     let Some(doc) = &app.doc else { return };
-    let m = dz_core::biomes::build_rules(&doc.world, b);
-    let name = biomes_ui::name_of(b);
+    let m = dz_core::biomes::build_rules(&doc.world, &b);
+    let name = biomes_ui::name_of(&b);
     let count = m.rules.len().to_string();
     let msg = if m.missing.is_empty() {
         tf("Applied {0} ({1} rules)", &[&name, &count])
@@ -4264,7 +4337,19 @@ fn start_generator(app: &mut App, id: u64) {
                 app.warn(t("Choose at least one model"));
                 return;
             }
-            let on_map = g_target_is_map(&g_target).then(|| dz_core::landscape::bend_roads(world, &g));
+            let polys = dz_core::planner::target_polygons(world, &g_target);
+            let on_map = if g_target_is_map(&g_target) {
+                Some(dz_core::landscape::bend_roads(world, &g))
+            } else if !polys.is_empty() && lines.is_empty() {
+                Some(
+                    dz_core::landscape::bend_roads(world, &g)
+                        .into_iter()
+                        .filter(|(_, l)| l.iter().any(|pt| dz_core::planner::in_polygons(&polys, *pt)))
+                        .collect(),
+                )
+            } else {
+                None
+            };
             if on_map.as_ref().map_or(lines.is_empty(), |l| l.is_empty()) {
                 app.warn(t("There are no roads to follow"));
                 return;

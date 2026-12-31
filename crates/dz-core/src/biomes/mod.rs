@@ -335,6 +335,30 @@ pub fn build_rules_for(layers: &[SurfaceLayer], sea: f32, biome: &Biome, forests
 }
 
 /// The paint rules of `biome` in a project, for the surface painting generator.
+/// Maps any surface reference in `biome` whose material matches a `(material, layer_name)` entry
+/// in `remaps` to that existing project layer.
+pub fn remap_biome_surfaces(biome: &mut Biome, remaps: &[(String, String)]) {
+    if remaps.is_empty() {
+        return;
+    }
+    let find = |mat: &str| {
+        remaps
+            .iter()
+            .find(|(m, _)| m.eq_ignore_ascii_case(mat))
+            .map(|(_, layer)| layer.as_str())
+    };
+    for r in &mut biome.surfaces {
+        if let Some(layer) = find(&r.surface.material) {
+            r.surface.layer = layer.to_string();
+        }
+    }
+    for f in &mut biome.forests {
+        if let Some(layer) = find(&f.floor.material) {
+            f.floor.layer = layer.to_string();
+        }
+    }
+}
+
 pub fn build_rules(w: &World, biome: &Biome) -> BiomeMatch {
     build_rules_for(&w.layers, w.meta.sea_level, biome, false)
 }
@@ -807,6 +831,47 @@ impl BiomeGen {
         }
         out
     }
+
+    /// Maps missing surface materials across active biomes (ground, forest floors, pond/stream
+    /// beds and shores) to existing project surface layers chosen by the user.
+    pub fn remap_surfaces(&mut self, remaps: &[(String, String)]) {
+        if remaps.is_empty() {
+            return;
+        }
+        let find = |mat: &str| {
+            remaps
+                .iter()
+                .find(|(m, _)| m.eq_ignore_ascii_case(mat))
+                .map(|(_, layer)| layer.as_str())
+        };
+        let mut pond_bed = None;
+        let mut pond_shore = None;
+        let mut river_bed = None;
+        let mut river_shore = None;
+        for (i, e) in self.active() {
+            let [pb, ps] = crate::pond_shore::style_surfaces(ponds::style_for(self, i));
+            if self.ponds.shore.bed.is_empty() && pond_bed.is_none() {
+                pond_bed = find(&pb.material).map(str::to_string);
+            }
+            if self.ponds.shore.shore.is_empty() && pond_shore.is_none() {
+                pond_shore = find(&ps.material).map(str::to_string);
+            }
+            let [rb, rs] = crate::pond_shore::style_surfaces(river_style(self, i));
+            if self.river.shore.bed.is_empty() && river_bed.is_none() {
+                river_bed = find(&rb.material).map(str::to_string);
+            }
+            if self.river.shore.shore.is_empty() && river_shore.is_none() {
+                river_shore = find(&rs.material).map(str::to_string);
+            }
+        }
+        if let Some(l) = pond_bed { self.ponds.shore.bed = l; }
+        if let Some(l) = pond_shore { self.ponds.shore.shore = l; }
+        if let Some(l) = river_bed { self.river.shore.bed = l; }
+        if let Some(l) = river_shore { self.river.shore.shore = l; }
+        for e in &mut self.biomes {
+            remap_biome_surfaces(&mut e.biome, remaps);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -973,5 +1038,21 @@ mod tests {
             gone.extend(b.forests.iter().flat_map(|f| &f.plants).chain(&b.edge).map(|p| p.0.clone()).filter(|p| !have.contains(&p.to_lowercase())));
         }
         assert!(gone.is_empty(), "{gone:?}");
+    }
+
+    #[test]
+    fn remap_surfaces_resolves_missing_layers_to_existing_ones() {
+        let mut g = BiomeGen::default();
+        let w = World::new(WorldMeta::new("remap", 64, 4.0), 10.0);
+        let missing = g.missing_surfaces(&w.layers);
+        let Some((first, _)) = missing.first() else { return };
+        let existing_name = w.layers[0].name.clone();
+        g.remap_surfaces(&[(first.material.clone(), existing_name)]);
+        let after = g.missing_surfaces(&w.layers);
+        assert!(
+            !after.iter().any(|(m, _)| m.material.eq_ignore_ascii_case(&first.material)),
+            "remapped material {} should no longer be reported missing",
+            first.material
+        );
     }
 }
