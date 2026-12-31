@@ -515,6 +515,12 @@ On maps with multiple islands or disconnected landmasses, separate networks are 
 | Ivy on buildings | Ivy on buildings; off to begin with |
 | Bake into the satellite | draws roads, road damage, buildings, trees and water into the satellite image |
 
+* The **General** page lets you run the planner on the **Whole map** or limit it to a polygon
+  shape or layer (**Works on**, **Use selected shape**), with an option to **Connect roads and
+  railways to existing ones outside the shape**.
+* Steps that manage sites split their entries into **On the map** and **Planned**. Click any item to
+  edit its full generator settings inline, jump to it with **Show on the map**, run it alone with
+  **Generate this item**, or revert changes with **Reset custom settings**.
 * Click a step to see its settings and, on the map, what it will make. They are the same settings
   as in the Details of its generator.
 * The tick before a step says whether it is made. The mark after it says how it stands: not made
